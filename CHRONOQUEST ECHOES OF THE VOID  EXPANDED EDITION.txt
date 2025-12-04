@@ -1,0 +1,945 @@
+import java.io.*;
+import java.util.*;
+
+
+public class ChronoQuest {
+    public static void main(String[] args) {
+        Game game = new Game();
+        game.start();
+    }
+}
+
+/* ------------------------
+   Game + Scenes + Dialogue Engine
+   ------------------------ */
+
+class Game {
+    Scanner in = new Scanner(System.in);
+    Random rand = new Random();
+    Timeline timeline = new Timeline();
+    Player player;
+    DialogueEngine dlg = new DialogueEngine();
+    boolean cinematicMode = true; // default, player can toggle at start
+
+    void start() {
+        header();
+        chooseDialogueMode();
+        mainMenu();
+    }
+
+    void header() {
+        System.out.println("╔════════════════════════════════════════════════════════╗");
+        System.out.println("║    CHRONOQUEST: ECHOES OF THE VOID — DIRECTOR'S CUT    ║");
+        System.out.println("╚════════════════════════════════════════════════════════╝");
+        System.out.println();
+    }
+
+    void chooseDialogueMode() {
+        System.out.println("Dialogue presentation: 1) Cinematic (slower, atmospheric)  2) Fast");
+        System.out.println("3) Toggle later in-game (keeps current). Choose now:");
+        int c = choose(1,3);
+        if (c == 1) cinematicMode = true;
+        else if (c == 2) cinematicMode = false;
+        dlg.setCinematic(cinematicMode);
+    }
+
+    void mainMenu() {
+        while (true) {
+            System.out.println("\n--- MAIN MENU ---");
+            System.out.println("1) New Adventure");
+            System.out.println("2) Load Game");
+            System.out.println("3) Instructions");
+            System.out.println("4) Toggle Dialogue Mode (currently " + (cinematicMode? "Cinematic":"Fast") + ")");
+            System.out.println("5) Exit");
+            int m = choose(1,5);
+            if (m == 1) {
+                newAdventure();
+                return;
+            } else if (m == 2) {
+                if (loadGame()) {
+                    dlg.setCinematic(cinematicMode);
+                    resumeAfterLoad();
+                    return;
+                } else {
+                    System.out.println("Load failed or no save found.");
+                }
+            } else if (m == 3) {
+                showInstructions();
+            } else if (m == 4) {
+                cinematicMode = !cinematicMode;
+                dlg.setCinematic(cinematicMode);
+                System.out.println("Dialogue mode now: " + (cinematicMode? "Cinematic":"Fast"));
+            } else {
+                System.out.println("Farewell, traveler.");
+                return;
+            }
+        }
+    }
+
+    void showInstructions() {
+        System.out.println("\nINSTRUCTIONS:");
+        System.out.println("- Type a number and press Enter to choose.");
+        System.out.println("- Time Shift uses Chrono (resource) — use it wisely.");
+        System.out.println("- You can save anytime when in town screens or after chapters.");
+        System.out.println("- Toggle dialogue speed in the main menu or in town.");
+    }
+
+    void newAdventure() {
+        System.out.print("Enter your name: ");
+        String name = in.nextLine().trim();
+        if (name.isEmpty()) name = "Traveler";
+        System.out.println("\nChoose your class:");
+        System.out.println("1) Knight — Tank, loyal, sturdy.");
+        System.out.println("2) Mage   — Time-affinity, potent specials.");
+        System.out.println("3) Rogue  — Agile, critical strikes, stealth.");
+        int c = choose(1,3);
+        switch (c) {
+            case 1: player = Player.createKnight(name); break;
+            case 2: player = Player.createMage(name); break;
+            default: player = Player.createRogue(name); break;
+        }
+        // starter items
+        player.addItem(new Item("Small Potion", "Restores 25 HP", "potion", 1));
+        player.addItem(new Item("Chrono Shard", "Restores 1 Chrono", "chrono", 1));
+        player.addItem(new Item("Old Blade", "+3 attack for next strike", "tempAttack", 1));
+        dlg.dialog("Narrator", "The world has a subtle ache. Time stutters like a held breath.");
+        dlg.dialog("Maren", "Traveler, the hours are broken. Walk with careful hands.");
+        prologue();
+        chapterForest();
+        townOfAryn();
+        chapterRuins();
+        chapterCavern();
+        chapterTower();
+        finale();
+        footer();
+    }
+
+    void resumeAfterLoad() {
+        System.out.println("\nGame loaded. Resuming your adventure...\n");
+        // respect saved cinematic mode
+        dlg.setCinematic(cinematicMode);
+        // resume scenes in order
+        if (!timeline.getFlag("PrologueDone")) prologue();
+        if (!timeline.getFlag("ForestDone")) chapterForest();
+        if (!timeline.getFlag("TownDone")) townOfAryn();
+        if (!timeline.getFlag("RuinsDone")) chapterRuins();
+        if (!timeline.getFlag("CavernDone")) chapterCavern();
+        if (!timeline.getFlag("TowerDone")) chapterTower();
+        if (!timeline.getFlag("FinaleDone")) finale();
+        footer();
+    }
+
+    boolean saveGame() {
+        try (PrintWriter pw = new PrintWriter(new FileWriter("savegame.txt"))) {
+            pw.println("name=" + player.name);
+            pw.println("class=" + player.cls);
+            pw.println("hp=" + player.hp);
+            pw.println("maxhp=" + player.maxHp);
+            pw.println("attack=" + player.attack);
+            pw.println("defense=" + player.defense);
+            pw.println("chrono=" + player.chrono);
+            pw.println("tuning=" + timeline.tuning);
+            pw.println("affinity=" + timeline.getAffinity());
+            pw.println("cinematic=" + cinematicMode);
+            // flags
+            for (Map.Entry<String, Boolean> e : timeline.flags.entrySet()) {
+                pw.println("flag:" + e.getKey() + "=" + e.getValue());
+            }
+            // NPC affinities (detailed)
+            for (Map.Entry<String, Integer> e : timeline.npcAffinity.entrySet()) {
+                pw.println("npc:" + e.getKey() + "=" + e.getValue());
+            }
+            // inventory
+            for (Item it : player.inventory) {
+                pw.println("item:" + it.name + "|" + it.desc + "|" + it.type + "|" + it.qty);
+            }
+            System.out.println("Game saved to savegame.txt");
+            return true;
+        } catch (IOException e) {
+            System.out.println("Save failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    boolean loadGame() {
+        File f = new File("savegame.txt");
+        if (!f.exists()) return false;
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+            String line;
+            Player tmp = new Player("tmp","tmp",100,10,5,1);
+            Timeline tl = new Timeline();
+            tmp.inventory.clear();
+            boolean cinematicSaved = cinematicMode;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("name=")) tmp.name = line.substring(5);
+                else if (line.startsWith("class=")) tmp.cls = line.substring(6);
+                else if (line.startsWith("hp=")) tmp.hp = Integer.parseInt(line.substring(3));
+                else if (line.startsWith("maxhp=")) tmp.maxHp = Integer.parseInt(line.substring(6));
+                else if (line.startsWith("attack=")) tmp.attack = Integer.parseInt(line.substring(7));
+                else if (line.startsWith("defense=")) tmp.defense = Integer.parseInt(line.substring(8));
+                else if (line.startsWith("chrono=")) tmp.chrono = Integer.parseInt(line.substring(7));
+                else if (line.startsWith("tuning=")) tl.tuning = line.substring(7);
+                else if (line.startsWith("affinity=")) tl.affinity = Integer.parseInt(line.substring(9));
+                else if (line.startsWith("cinematic=")) cinematicSaved = Boolean.parseBoolean(line.substring(10));
+                else if (line.startsWith("flag:")) {
+                    String[] a = line.substring(5).split("=");
+                    tl.setFlag(a[0], Boolean.parseBoolean(a[1]));
+                } else if (line.startsWith("npc:")) {
+                    String[] a = line.substring(4).split("=");
+                    if (a.length==2) tl.npcAffinity.put(a[0], Integer.parseInt(a[1]));
+                } else if (line.startsWith("item:")) {
+                    String[] it = line.substring(5).split("\\|");
+                    if (it.length >= 4) {
+                        Item x = new Item(it[0], it[1], it[2], Integer.parseInt(it[3]));
+                        tmp.addItem(x);
+                    }
+                }
+            }
+            player = tmp;
+            timeline = tl;
+            cinematicMode = cinematicSaved;
+            System.out.println("Loaded: " + player.name + " the " + player.cls);
+            return true;
+        } catch (Exception e) {
+            System.out.println("Load error: " + e.getMessage());
+            return false;
+        }
+    }
+
+    void footer() {
+        System.out.println("\n╔════════════════════════════════════════╗");
+        System.out.println("║ Thank you for playing ChronoQuest.     ║");
+        System.out.println("║ Replay for different endings.          ║");
+        System.out.println("╚════════════════════════════════════════╝");
+    }
+
+    // Scenes and chapters (with richer dialogue / atmosphere)
+    void prologue() {
+        sceneBreak("Prologue — The Shattered Hour");
+        dlg.sceneDescription("Wind moves like an old hand across the ruins. The shattered Crystal throbs under a sky of ash.");
+        dlg.dialog("Maren", "Time has a weight now. It presses on the small and the proud alike.");
+        dlg.dialog(player.name, "Why tell me? I'm no guardian of hours.");
+        dlg.dialog("Maren", "Guardians are made of quieter things than titles. They are the stubborn survivors of loss.");
+        dlg.dialog("Maren", "Walk with me. Or walk alone. Either way, the world will keep its tally.");
+        System.out.println("\n1) Accept Maren's help");
+        System.out.println("2) Politely refuse");
+        int ch = choose(1,2);
+        if (ch == 1) {
+            timeline.setFlag("MarenWithYou", true);
+            timeline.modifyNpcAffinity("Maren", 2);
+            dlg.dialog("Maren", "Good. We will keep our silence together when the moment needs it.");
+        } else {
+            timeline.setFlag("MarenWithYou", false);
+            dlg.dialog(player.name, "I walk my own road.");
+            timeline.modifyNpcAffinity("Maren", -1);
+        }
+        timeline.setFlag("PrologueDone", true);
+        savePrompt();
+    }
+
+    void chapterForest() {
+        sceneBreak("Chapter I — The Inverted Forest");
+        dlg.sceneDescription("Trees lean like guilty witnesses. The air tastes like old promises.");
+        dlg.dialog("Narrator", "You find a child trapped in a loop of memories — Elia.");
+        encounterGoblinForest();
+        dlg.dialog("Elia", "Please… my name is Elia. The forest keeps me. I don't remember the path out.");
+        System.out.println("Do you:");
+        System.out.println("1) Time Shift to free Elia (cost 2 Chrono)");
+        System.out.println("2) Physically free her (skill check)");
+        System.out.println("3) Leave her — it's too risky");
+        int ch = choose(1,3);
+        if (ch == 1) {
+            if (player.chrono >=2) {
+                player.chrono -=2;
+                dlg.effect("A hush falls as the loop unwinds.", 300);
+                dlg.dialog(player.name, "Go. Remember the sunrise, not the shadow.");
+                timeline.setFlag("SavedElia", true);
+                player.addItem(new Item("Elia's Token","A child's carved token. Can open a future door.","key",1));
+                timeline.modifyNpcAffinity("Elia", 3);
+            } else {
+                dlg.dialog("Narrator", "You reach for time and find only empty fingers.");
+                timeline.setFlag("SavedElia", false);
+                timeline.modifyNpcAffinity("Elia", -1);
+            }
+        } else if (ch ==2) {
+            if (skillCheck(60)) {
+                dlg.dialog(player.name, "Hold still. I will pull you free.");
+                dlg.effect("You wrench the loop open. Her breath returns like a tide.", 400);
+                timeline.setFlag("SavedElia", true);
+                timeline.modifyNpcAffinity("Elia", 2);
+            } else {
+                dlg.dialog("Narrator", "The attempt snaps. The child dissolves into an echo.");
+                timeline.setFlag("SavedElia", false);
+                timeline.modifyNpcAffinity("Elia", -2);
+            }
+        } else {
+            dlg.dialog(player.name, "I'm sorry. I cannot risk it.");
+            timeline.setFlag("SavedElia", false);
+            timeline.modifyNpcAffinity("Elia", -3);
+        }
+
+        if (timeline.getFlag("SavedElia")) timeline.modifyAffinity(2);
+        else timeline.modifyAffinity(-1);
+
+        timeline.setFlag("ForestDone", true);
+        savePrompt();
+    }
+
+    void encounterGoblinForest() {
+        dlg.dialog("Warped Goblin", "This forest belongs to me! You smell like lost hours.");
+        Enemy g = Enemy.randomGoblin();
+        battle(g);
+    }
+
+    void townOfAryn() {
+        sceneBreak("Town — Aryn (Rest & Choices)");
+        dlg.sceneDescription("Aryn is battered but stubborn. Smoke from a single bakery, a child's laugh like a defiant bell.");
+        while (true) {
+            System.out.println("\nTown Menu:");
+            System.out.println("1) Visit Healer (use potion or pay)");
+            System.out.println("2) Trade (exchange items)");
+            System.out.println("3) Talk to Kael (researcher)");
+            System.out.println("4) Toggle Dialogue Mode (Cinematic/Fast)");
+            System.out.println("5) Save game");
+            System.out.println("6) Leave town");
+            int t = choose(1,6);
+            if (t==1) {
+                if (player.hasItem("Small Potion")) {
+                    System.out.println("Use Small Potion to heal 25 HP? 1) Yes 2) No");
+                    int a = choose(1,2);
+                    if (a==1) {
+                        player.useItem("Small Potion");
+                        player.hp = Math.min(player.maxHp, player.hp + 25);
+                        dlg.dialog("Healer", "The wound will knit. Do not test the stitched edge.");
+                        System.out.println("Healed. HP: " + player.hp);
+                    }
+                } else {
+                    System.out.println("No potion found. The healer asks for a Chrono Shard (1) or 10 HP sacrifice.");
+                    System.out.println("1) Give Chrono Shard (if any)  2) Refuse");
+                    int a = choose(1,2);
+                    if (a==1 && player.hasItem("Chrono Shard")) {
+                        player.useItem("Chrono Shard");
+                        player.chrono += 1;
+                        dlg.dialog("Healer", "Time returns to the pocket where it belonged.");
+                        System.out.println("Healer restores 1 Chrono.");
+                    } else {
+                        dlg.dialog("Healer", "We cannot help then.");
+                    }
+                }
+            } else if (t==2) {
+                tradeMenu();
+            } else if (t==3) {
+                talkKael();
+            } else if (t==4) {
+                cinematicMode = !cinematicMode;
+                dlg.setCinematic(cinematicMode);
+                System.out.println("Dialogue mode now: " + (cinematicMode? "Cinematic":"Fast"));
+            } else if (t==5) {
+                saveGame();
+            } else break;
+        }
+        timeline.setFlag("TownDone", true);
+    }
+
+    void tradeMenu() {
+        dlg.dialog("Trader", "Trade: Chrono Shard for Small Potion.");
+        if (player.hasItem("Chrono Shard")) {
+            System.out.println("Trade now? 1) Yes 2) No");
+            int a = choose(1,2);
+            if (a==1) {
+                player.useItem("Chrono Shard");
+                player.addItem(new Item("Small Potion","Restores 25 HP","potion",1));
+                dlg.dialog("Trader", "Careful with the time you spend healing.");
+                System.out.println("Traded Chrono Shard for Small Potion.");
+            }
+        } else {
+            dlg.dialog("Trader", "No shards today, friend.");
+        }
+    }
+
+    void talkKael() {
+        sceneBreak("Kael — The Researcher");
+        dlg.dialog("Kael", "The Echoes hum like a tired song. Help me tune it and I will give power.");
+        dlg.dialog(player.name, "Power comes with a cost. What do you need?");
+        System.out.println("1) Help Kael (skill check)");
+        System.out.println("2) Steal notes (gain 1 Chrono, lose affinity)");
+        System.out.println("3) Leave");
+        int ch = choose(1,3);
+        if (ch==1) {
+            if (skillCheck(55 + (player.cls.equals("Mage")?10:0))) {
+                dlg.dialog("Kael", "You've steady hands. Here — a Reactor. Use it with care.");
+                player.chrono += 3;
+                timeline.setFlag("KaelHelped", true);
+                timeline.modifyNpcAffinity("Kael", 3);
+            } else {
+                dlg.dialog("Kael", "You misread the signs. We both suffer.");
+                player.hp -= 8;
+                timeline.setFlag("KaelHelped", false);
+                timeline.modifyNpcAffinity("Kael", -2);
+            }
+        } else if (ch==2) {
+            dlg.dialog(player.name, "(You slide a page into your cloak. Kael doesn't notice.)");
+            player.chrono += 1;
+            timeline.setFlag("KaelStolen", true);
+            timeline.modifyAffinity(-2);
+            timeline.modifyNpcAffinity("Kael", -4);
+            dlg.dialog("Kael", "My notes… gone. I trusted you.");
+        } else {
+            dlg.dialog("Kael", "Then go, before my work makes you restless.");
+        }
+    }
+
+    void chapterRuins() {
+        sceneBreak("Chapter II — The Ruins of Yesterday");
+        dlg.sceneDescription("Stones murmur with old names. Flickers of people that no longer exist.");
+        dlg.dialog("Narrator", "A Chrono Wraith haunts these halls.");
+        Enemy w = Enemy.chronoWraith();
+        battle(w);
+        System.out.println("You find a sealed chest. Open it?");
+        System.out.println("1) Open  2) Leave");
+        int ch = choose(1,2);
+        if (ch==1) {
+            if (skillCheck(50)) {
+                dlg.dialog("Narrator", "The chest opens with a relieved sigh.");
+                player.addItem(new Item("Chrono Shard","Restores 1 Chrono","chrono",2));
+                player.addItem(new Item("Old Blade","+3 attack for a single strike","tempAttack",1));
+                dlg.dialog("You", "These shards... they feel warm to the touch.");
+            } else {
+                dlg.effect("Trap! A snapping mechanism bites you.", 300);
+                player.hp -= 10;
+                dlg.dialog("You", "The world keeps its teeth.");
+            }
+        }
+        timeline.setFlag("RuinsDone", true);
+        savePrompt();
+    }
+
+    void chapterCavern() {
+        sceneBreak("Chapter III — The Cavern of Echoes");
+        dlg.sceneDescription("The cave returns every step you take back to you a little changed.");
+        Enemy h = Enemy.spectralHunter();
+        dlg.dialog("Hunter", "You do not belong. Leave before the echoes consume you.");
+        battle(h);
+        if (player.hasItem("Elia's Token")) {
+            dlg.dialog("Narrator", "A hidden path opens where the token hums.");
+            player.addItem(new Item("Greater Potion","Restores 60 HP","greaterPotion",1));
+            timeline.modifyAffinity(1);
+            timeline.modifyNpcAffinity("Elia", 1);
+        } else {
+            dlg.dialog("Narrator", "You pass the place where a token might have opened a path. It remains closed.");
+        }
+        timeline.setFlag("CavernDone", true);
+        savePrompt();
+    }
+
+    void chapterTower() {
+        sceneBreak("Chapter IV — The Tower of Threads");
+        dlg.sceneDescription("Three levers spread like choices: Past, Present, Future.");
+        dlg.dialog("Narrator", "Choose your tuning.");
+        System.out.println("1) Anchor PAST  2) Stabilize PRESENT  3) Embrace FUTURE");
+        int ch = choose(1,3);
+        if (ch==1) { timeline.setTuning("PAST"); timeline.modifyAffinity(1); dlg.dialog(player.name, "We keep the old ways."); }
+        else if (ch==2) { timeline.setTuning("PRESENT"); dlg.dialog(player.name, "Now is enough."); }
+        else { timeline.setTuning("FUTURE"); timeline.modifyAffinity(-1); dlg.dialog(player.name, "Let the new hour be born."); }
+
+        dlg.dialog("Narrator", "A Temporal Sentinel rises.");
+        Enemy s = Enemy.temporalSentinel();
+        battle(s);
+
+        dlg.dialog("Maren", "The Crystal is here. It aches like a wound.");
+        System.out.println("1) Mend with Chrono (cost 5 Chrono)");
+        System.out.println("2) Ritual (skill based)");
+        System.out.println("3) Seize power (corrupt)");
+        int choice = choose(1,3);
+        if (choice==1) {
+            if (player.chrono >=5) {
+                player.chrono -=5;
+                dlg.effect("Chrono threads knit across the Crystal.", 400);
+                timeline.setFlag("CrystalMended", true);
+                timeline.modifyNpcAffinity("Maren", 2);
+            } else {
+                dlg.dialog("Narrator", "Not enough Chrono. The attempt tears flesh and moment.");
+                player.hp -= 15;
+                timeline.setFlag("CrystalMended", false);
+                timeline.modifyAffinity(-1);
+            }
+        } else if (choice==2) {
+            if (skillCheck(55 + (timeline.getAffinity()>0?10:0))) {
+                dlg.effect("A ritual hums. The Crystal accepts it, fragile but whole.", 450);
+                timeline.setFlag("CrystalMended", true);
+            } else {
+                dlg.dialog("Narrator", "The ritual asks for a toll.");
+                timeline.setFlag("CrystalMended", false);
+                sacrificeMoment();
+            }
+        } else {
+            dlg.dialog("You", "Power has a taste I do not deny.");
+            timeline.setFlag("CrystalCorrupted", true);
+            timeline.modifyAffinity(-3);
+            timeline.modifyNpcAffinity("Maren", -3);
+        }
+        timeline.setFlag("TowerDone", true);
+        savePrompt();
+    }
+
+    void sacrificeMoment() {
+        dlg.dialog("Spirit", "'Give your life energy. Trade blood for breath.'");
+        System.out.println("1) Sacrifice 30 HP to free spirit  2) Refuse");
+        int ch = choose(1,2);
+        if (ch==1) {
+            player.hp -=30;
+            timeline.setFlag("SpiritFreed", true);
+            timeline.modifyAffinity(2);
+            dlg.dialog("Narrator", "A light leaves your chest and the spirit sighs free.");
+            timeline.modifyNpcAffinity("Spirit", 2);
+        } else {
+            timeline.setFlag("SpiritFreed", false);
+            timeline.modifyAffinity(-2);
+            dlg.dialog("Spirit", "Then you will carry the cold.");
+            timeline.modifyNpcAffinity("Spirit", -2);
+        }
+    }
+
+    void finale() {
+        sceneBreak("Finale — Echoes Converge");
+        dlg.sceneDescription("All roads fold upon one another. The choices you made sing back to you.");
+        int score = 0;
+        if (timeline.getFlag("SavedElia")) score += 3;
+        if (timeline.getFlag("KaelHelped")) score += 2;
+        if (timeline.getFlag("CrystalMended")) score += 4;
+        if (timeline.getFlag("SpiritFreed")) score += 3;
+        if (timeline.getFlag("MarenWithYou")) score += 1;
+        if (timeline.getFlag("KaelStolen")) score -= 2;
+        if (timeline.getFlag("CrystalCorrupted")) score -= 5;
+        score += timeline.getAffinity();
+        System.out.println("Final HP: " + player.hp + " | Chrono: " + player.chrono + " | Score: " + score);
+
+        if (timeline.getFlag("CrystalCorrupted")) {
+            endingCorrupt();
+        } else if (score >= 10 && player.hp > 0) {
+            endingHeroic();
+        } else if (score >= 7 && player.hp > 0) {
+            endingRedemption();
+        } else if (player.hp <= 0) {
+            endingSacrifice();
+        } else if (score >= 3 && player.hp > 0) {
+            endingBalanced();
+        } else {
+            endingLost();
+        }
+        timeline.setFlag("FinaleDone", true);
+    }
+
+    // Battle system
+    void battle(Enemy enemy) {
+        dlg.dialog("Narrator", "Battle begins: " + enemy.name + ".");
+        // temporary buff on player (use player's field)
+        player.tempAttackBoost = 0;
+        // enemy taunt lines (small variety)
+        if (enemy.name.equals("Temporal Sentinel")) dlg.dialog(enemy.name, "You will not unthread me.");
+        else if (enemy.name.equals("Chrono Wraith")) dlg.dialog(enemy.name, "I was here before your names were born.");
+        else if (enemy.name.equals("Spectral Hunter")) dlg.dialog(enemy.name, "Silence is your last companion.");
+        else if (enemy.name.equals("Warped Goblin")) dlg.dialog(enemy.name, "Grraa! Your time is snack-time!");
+
+        while (enemy.hp > 0 && player.isAlive()) {
+            System.out.println("\nYour HP: " + player.hp + " | Chrono: " + player.chrono + " | Items: " + player.inventorySummary());
+            System.out.println(enemy.name + " HP: " + enemy.hp);
+            System.out.println("Choose action:");
+            System.out.println("1) Attack");
+            System.out.println("2) Defend");
+            System.out.println("3) Time Shift (special)");
+            System.out.println("4) Use Item");
+            System.out.println("5) Attempt Flee");
+            int ch = choose(1,5);
+            if (ch==1) {
+                int dmg = player.attackRoll() + player.tempAttackBoost;
+                enemy.hp -= dmg;
+                System.out.println("You hit for " + dmg + " damage.");
+                // temp boost applies only once (if it was from tempAttack)
+                player.tempAttackBoost = 0;
+            } else if (ch==2) {
+                int block = player.defendRoll();
+                System.out.println("You brace, reducing incoming damage by " + block + ".");
+                int ed = enemy.attackRoll();
+                int edmg = Math.max(0, ed - block);
+                player.hp -= edmg;
+                System.out.println(enemy.name + " deals " + edmg + " after block.");
+                continue;
+            } else if (ch==3) {
+                if (player.chrono <= 0) {
+                    dlg.dialog("Narrator", "No Chrono — your hands are empty.");
+                } else {
+                    useTimeShift(enemy);
+                }
+            } else if (ch==4) {
+                if (!player.inventory.isEmpty()) {
+                    System.out.println("Choose item to use or 0 to cancel:");
+                    for (int i=0;i<player.inventory.size();i++) {
+                        Item it = player.inventory.get(i);
+                        System.out.println((i+1)+") " + it.name + " x" + it.qty + " - " + it.desc);
+                    }
+                    System.out.println("0) Cancel");
+                    int pick = choose(0, player.inventory.size());
+                    if (pick != 0) {
+                        Item sel = player.inventory.get(pick-1);
+                        useItemInBattle(sel, enemy);
+                    }
+                } else System.out.println("No items.");
+            } else {
+                int fleeChance = player.cls.equals("Rogue")?70:35;
+                if (rand.nextInt(100) < fleeChance) {
+                    dlg.dialog("Narrator", "You escape the battle, breath heavy and ears ringing.");
+                    return;
+                } else {
+                    dlg.dialog("Narrator", "Flee failed! The enemy blocks your path.");
+                }
+            }
+
+            // enemy turn if alive
+            if (enemy.hp > 0) {
+                int ed = enemy.attackRoll();
+                player.hp -= ed;
+                System.out.println(enemy.name + " hits you for " + ed + " damage.");
+            } else {
+                dlg.dialog("Narrator", enemy.name + " defeated!");
+                int rewardChrono = rand.nextInt(3)+1;
+                System.out.println("You recover " + rewardChrono + " Chrono fragments.");
+                player.chrono += rewardChrono;
+                timeline.modifyAffinity(1);
+            }
+
+            if (!player.isAlive()) {
+                dlg.dialog("Narrator", "You collapse... The world turns a quiet page.");
+                return;
+            }
+        }
+    }
+
+    void useItemInBattle(Item it, Enemy enemy) {
+        if (it.type.equals("potion")) {
+            player.hp = Math.min(player.maxHp, player.hp + 25);
+            dlg.dialog("Narrator", "You drink " + it.name + ". +" + 25 + " HP.");
+            player.useItem(it.name);
+        } else if (it.type.equals("greaterPotion")) {
+            player.hp = Math.min(player.maxHp, player.hp + 60);
+            dlg.dialog("Narrator", "You drink " + it.name + ". +" + 60 + " HP.");
+            player.useItem(it.name);
+        } else if (it.type.equals("chrono")) {
+            player.chrono += 1;
+            dlg.dialog("Narrator", "You use " + it.name + ". +1 Chrono.");
+            player.useItem(it.name);
+        } else if (it.type.equals("tempAttack")) {
+            dlg.dialog("Narrator", "You ready " + it.name + ". Your next strike will be fierce.");
+            player.useItem(it.name);
+            player.tempAttackBoost += 6; // applied on next normal attack
+        } else if (it.type.equals("key")) {
+            dlg.dialog("Narrator", "That item cannot be used here.");
+        } else {
+            dlg.dialog("Narrator", "Item has no immediate effect.");
+        }
+    }
+
+    void useTimeShift(Enemy enemy) {
+        player.chrono -= 1;
+        dlg.effect("Time folds like paper.", 220);
+        switch (player.cls) {
+            case "Mage":
+                int dmg = rand.nextInt(10) + 8;
+                enemy.hp -= dmg;
+                player.hp = Math.min(player.maxHp, player.hp + 10);
+                dlg.dialog("Narrator", "Mage Time Shift: -" + dmg + " enemy, +" + 10 + " HP.");
+                break;
+            case "Knight":
+                int block = rand.nextInt(8) + 6;
+                int counter = rand.nextInt(8) + 4;
+                enemy.hp -= counter;
+                dlg.dialog("Narrator", "Knight Time Shift: counter -" + counter + ", block +" + block + " this turn.");
+                int ed = enemy.attackRoll();
+                int edmg = Math.max(0, ed - block);
+                player.hp -= edmg;
+                dlg.dialog("Narrator", enemy.name + " hits for " + edmg + " after block.");
+                break;
+            default:
+                int crit = rand.nextInt(16) + 8;
+                enemy.hp -= crit;
+                dlg.dialog("Narrator", "Rogue Time Shift: sneak -" + crit + " damage.");
+                break;
+        }
+    }
+
+    // utilities
+    int choose(int low, int high) {
+        while (true) {
+            System.out.print("> ");
+            String s = in.nextLine();
+            try {
+                int x = Integer.parseInt(s.trim());
+                if (x >= low && x <= high) return x;
+            } catch (Exception e) {}
+            System.out.println("Choose a valid option (" + low + "-" + high + ").");
+        }
+    }
+
+    boolean skillCheck(int percent) {
+        int roll = rand.nextInt(100) + 1;
+        return roll <= percent;
+    }
+
+    void sceneBreak(String title) {
+        System.out.println("\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        System.out.println("  " + title);
+        System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+    }
+
+    void savePrompt() {
+        System.out.println("\nSave game now? 1) Yes  2) No");
+        int s = choose(1,2);
+        if (s==1) {
+            if (!saveGame()) {
+                System.out.println("Auto-save failed (environment may block file writes). Continue anyway.");
+            }
+        }
+    }
+
+    // Endings
+    void endingHeroic() {
+        sceneBreak("ENDING: Heroic Legacy");
+        dlg.sceneDescription("You repaired the Crystal and steadied history's pulse. Songs will remember the quiet cost.");
+        if (timeline.getFlag("SavedElia")) dlg.dialog("Narrator","Elia grows to lead the quiet guardians.");
+        dlg.dialog("Maren","You did not need to be perfect. You needed to be present.");
+    }
+
+    void endingRedemption() {
+        sceneBreak("ENDING: Redemption");
+        dlg.sceneDescription("You mended what you could. The world is bruised but will breathe.");
+        dlg.dialog("Kael","Not all debts can be repaid. Some are only carried differently.");
+    }
+
+    void endingBalanced() {
+        sceneBreak("ENDING: Balance");
+        dlg.sceneDescription("A fragile peace holds. It will be tested, but it survives your choices.");
+        dlg.dialog("Narrator","You learned when to hold and when to let go.");
+    }
+
+    void endingCorrupt() {
+        sceneBreak("ENDING: Corruption");
+        dlg.sceneDescription("Power tasted sweet and your hands remain stained. Time twists your name into a curse.");
+        dlg.dialog("Maren","All power demands a ledger. You opened yours willingly.");
+    }
+
+    void endingSacrifice() {
+        sceneBreak("ENDING: Sacrifice");
+        dlg.sceneDescription("You gave what could not be replaced so others might continue. Monuments will not remember the small mercies.");
+        dlg.dialog("Narrator","You became the quiet hour between two heartbeats.");
+    }
+
+    void endingLost() {
+        sceneBreak("ENDING: Lost Echoes");
+        dlg.sceneDescription("The Crystal remains broken. You walk on, haunted by the soft, persistent echo of what might have been.");
+        dlg.dialog("Narrator","History keeps some names as warnings.");
+    }
+}
+
+/* ------------------------
+   Dialogue Engine
+   ------------------------ */
+
+class DialogueEngine {
+    private boolean cinematic = true;
+
+    void setCinematic(boolean v) { cinematic = v; }
+
+    // simple scene description (narration)
+    void sceneDescription(String text) {
+        if (cinematic) {
+            slowPrint("\n" + text + "\n", 18);
+        } else {
+            System.out.println("\n" + text + "\n");
+        }
+    }
+
+    // dialog with speaker and line
+    void dialog(String speaker, String line) {
+        if (cinematic) {
+            slowPrint("\n" + speaker + ": ", 12);
+            slowPrint(line + "\n", 18);
+            pause(250);
+        } else {
+            System.out.println("\n" + speaker + ": " + line);
+        }
+    }
+
+    // quick effect (one-liners or stage directions)
+    void effect(String text, int pauseMs) {
+        if (cinematic) {
+            slowPrint("\n* " + text + " *\n", 16);
+            pause(pauseMs);
+        } else {
+            System.out.println("\n* " + text + " *\n");
+        }
+    }
+
+    // slow printing helper
+    private void slowPrint(String s, int cps) {
+        // cps = characters per second roughly -> convert to ms per char
+        int msPerChar = Math.max(5, 1000 / Math.max(1, cps));
+        for (char c : s.toCharArray()) {
+            System.out.print(c);
+            try { Thread.sleep(msPerChar); } catch (InterruptedException e) { /* ignore */ }
+        }
+    }
+
+    private void pause(int ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { /* ignore */ }
+    }
+}
+
+/* ------------------------
+   Player, Enemy, Item, Timeline
+   ------------------------ */
+
+class Player {
+    String name;
+    String cls;
+    int hp;
+    int maxHp;
+    int attack;
+    int defense;
+    int chrono;
+    List<Item> inventory = new ArrayList<>();
+    Random rand = new Random();
+    int tempAttackBoost = 0; // fixed temp buff applied to next attack
+
+    Player(String name, String cls, int hp, int attack, int defense, int chrono) {
+        this.name = name;
+        this.cls = cls;
+        this.hp = hp;
+        this.maxHp = hp;
+        this.attack = attack;
+        this.defense = defense;
+        this.chrono = chrono;
+    }
+
+    static Player createKnight(String name) {
+        return new Player(name, "Knight", 140, 12, 10, 3);
+    }
+
+    static Player createMage(String name) {
+        return new Player(name, "Mage", 90, 18, 5, 6);
+    }
+
+    static Player createRogue(String name) {
+        return new Player(name, "Rogue", 100, 15, 6, 4);
+    }
+
+    boolean isAlive() { return hp > 0; }
+
+    int attackRoll() {
+        int base = rand.nextInt(Math.max(1, attack)) + (attack/2);
+        if (cls.equals("Rogue") && rand.nextInt(100) < 25) {
+            System.out.println("Critical hit!");
+            base += 8;
+        }
+        return base;
+    }
+
+    int defendRoll() { return rand.nextInt(Math.max(1, defense)) + (defense/2); }
+
+    void addItem(Item it) {
+        for (Item i : inventory) {
+            if (i.name.equals(it.name)) {
+                i.qty += it.qty;
+                return;
+            }
+        }
+        inventory.add(it);
+    }
+
+    boolean hasItem(String name) {
+        for (Item i : inventory) if (i.name.equals(name) && i.qty > 0) return true;
+        return false;
+    }
+
+    void useItem(String name) {
+        Iterator<Item> it = inventory.iterator();
+        while (it.hasNext()) {
+            Item x = it.next();
+            if (x.name.equals(name)) {
+                x.qty--;
+                if (x.qty <= 0) it.remove();
+                return;
+            }
+        }
+    }
+
+    String inventorySummary() {
+        if (inventory.isEmpty()) return "None";
+        StringBuilder sb = new StringBuilder();
+        for (Item i : inventory) sb.append(i.name).append(" x").append(i.qty).append(", ");
+        return sb.toString();
+    }
+}
+
+class Item {
+    String name;
+    String desc;
+    String type; // potion, greaterPotion, chrono, key, tempAttack, etc
+    int qty;
+
+    Item(String name, String desc, String type, int qty) {
+        this.name = name;
+        this.desc = desc;
+        this.type = type;
+        this.qty = qty;
+    }
+}
+
+class Enemy {
+    String name;
+    int hp;
+    int attack;
+    Random rand = new Random();
+
+    Enemy(String name, int hp, int attack) {
+        this.name = name;
+        this.hp = hp;
+        this.attack = attack;
+    }
+
+    int attackRoll() { return rand.nextInt(Math.max(1, attack)) + (attack/2); }
+
+    static Enemy randomGoblin() {
+        return new Enemy("Warped Goblin", 28, 7);
+    }
+
+    static Enemy chronoWraith() {
+        return new Enemy("Chrono Wraith", 40, 10);
+    }
+
+    static Enemy spectralHunter() {
+        return new Enemy("Spectral Hunter", 45, 12);
+    }
+
+    static Enemy temporalSentinel() {
+        return new Enemy("Temporal Sentinel", 60, 14);
+    }
+}
+
+class Timeline {
+    Map<String, Boolean> flags = new HashMap<>();
+    String tuning = "PRESENT";
+    int affinity = 0;
+    Map<String, Integer> npcAffinity = new HashMap<>();
+
+    void setFlag(String k, boolean v) { flags.put(k, v); }
+    boolean getFlag(String k) { Boolean b = flags.get(k); return b != null && b; }
+    void setTuning(String t) { tuning = t; flags.put("Tuning", true); }
+    void modifyAffinity(int v) { affinity += v; }
+    int getAffinity() { return affinity; }
+
+    void modifyNpcAffinity(String npc, int delta) {
+        Integer cur = npcAffinity.get(npc);
+        if (cur == null) cur = 0;
+        npcAffinity.put(npc, cur + delta);
+    }
+}

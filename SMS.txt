@@ -1,0 +1,413 @@
+import java.util.*;
+import java.io.*;
+
+/**
+ * Single-file Student Management System (Advanced)
+ * Designed to run on online Java compilers / terminal.
+ *
+ * Features:
+ *  - Add, Update, Delete
+ *  - View table
+ *  - Search by ID/name (partial)
+ *  - Sort by ID / Name / Marks (asc/desc)
+ *  - Statistics (avg, highest, lowest, per-course)
+ *  - Save / Load to CSV (best-effort; some online compilers block file IO)
+ *
+ * Author: ChatGPT (for Rohit)
+ */
+public class Main {
+    // ==== Student class ====
+    static class Student {
+        private int id;
+        private String name;
+        private String course;
+        private double marks; // allow decimals
+
+        public Student(int id, String name, String course, double marks) {
+            this.id = id;
+            this.name = name;
+            this.course = course;
+            this.marks = marks;
+        }
+
+        public int getId() { return id; }
+        public String getName() { return name; }
+        public String getCourse() { return course; }
+        public double getMarks() { return marks; }
+
+        public void setName(String name) { this.name = name; }
+        public void setCourse(String course) { this.course = course; }
+        public void setMarks(double marks) { this.marks = marks; }
+
+        public String toCSV() {
+            // Escape commas naively by replacing with semicolon
+            return id + "," + name.replace(",", ";") + "," + course.replace(",", ";") + "," + marks;
+        }
+    }
+
+    // ==== Student Manager ====
+    static class StudentManager {
+        private List<Student> students = new ArrayList<>();
+        private int nextId = 1;
+
+        public Student addStudent(String name, String course, double marks) {
+            Student s = new Student(nextId++, name, course, marks);
+            students.add(s);
+            return s;
+        }
+
+        public Student findById(int id) {
+            for (Student s : students) if (s.getId() == id) return s;
+            return null;
+        }
+
+        public List<Student> searchByName(String q) {
+            String ql = q.toLowerCase();
+            List<Student> res = new ArrayList<>();
+            for (Student s : students) {
+                if (s.getName().toLowerCase().contains(ql)) res.add(s);
+            }
+            return res;
+        }
+
+        public boolean deleteById(int id) {
+            Iterator<Student> it = students.iterator();
+            while (it.hasNext()) {
+                if (it.next().getId() == id) {
+                    it.remove();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public List<Student> getAll() {
+            return new ArrayList<>(students);
+        }
+
+        public void sortById(boolean asc) {
+            students.sort(Comparator.comparingInt(Student::getId));
+            if (!asc) Collections.reverse(students);
+        }
+
+        public void sortByName(boolean asc) {
+            students.sort(Comparator.comparing(s -> s.getName().toLowerCase()));
+            if (!asc) Collections.reverse(students);
+        }
+
+        public void sortByMarks(boolean asc) {
+            students.sort(Comparator.comparingDouble(Student::getMarks));
+            if (!asc) Collections.reverse(students);
+        }
+
+        public Map<String, Object> stats() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            int count = students.size();
+            map.put("count", count);
+            if (count == 0) {
+                map.put("avg", 0.0);
+                map.put("highest", null);
+                map.put("lowest", null);
+                map.put("perCourse", Collections.emptyMap());
+                return map;
+            }
+
+            double sum = 0;
+            Student highest = students.get(0);
+            Student lowest = students.get(0);
+            Map<String, Integer> perCourse = new TreeMap<>();
+
+            for (Student s : students) {
+                double m = s.getMarks();
+                sum += m;
+                if (m > highest.getMarks()) highest = s;
+                if (m < lowest.getMarks()) lowest = s;
+                perCourse.put(s.getCourse(), perCourse.getOrDefault(s.getCourse(), 0) + 1);
+            }
+            map.put("avg", sum / count);
+            map.put("highest", highest);
+            map.put("lowest", lowest);
+            map.put("perCourse", perCourse);
+            return map;
+        }
+
+        // File IO (CSV). If file IO not allowed, these will throw exceptions we handle outside.
+        public void saveToFile(String filename) throws IOException {
+            try (PrintWriter pw = new PrintWriter(new FileWriter(filename))) {
+                for (Student s : students) pw.println(s.toCSV());
+            }
+        }
+
+        public void loadFromFile(String filename) throws IOException {
+            File f = new File(filename);
+            if (!f.exists()) return;
+            try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                String line;
+                students.clear();
+                nextId = 1;
+                while ((line = br.readLine()) != null) {
+                    if (line.trim().isEmpty()) continue;
+                    String[] parts = line.split(",", -1);
+                    try {
+                        int id = Integer.parseInt(parts[0].trim());
+                        String name = parts.length > 1 ? parts[1].trim().replace(";", ",") : "";
+                        String course = parts.length > 2 ? parts[2].trim().replace(";", ",") : "";
+                        double marks = parts.length > 3 ? Double.parseDouble(parts[3].trim()) : 0.0;
+                        students.add(new Student(id, name, course, marks));
+                        if (id >= nextId) nextId = id + 1;
+                    } catch (Exception ex) {
+                        // skip malformed lines
+                    }
+                }
+            }
+        }
+    }
+
+    // ==== UI / Main ====
+    private static final Scanner sc = new Scanner(System.in);
+    private static final StudentManager manager = new StudentManager();
+
+    public static void main(String[] args) {
+        // Try to load from file if available. Fail silently if IO blocked.
+        final String defaultFile = "students.csv";
+        try {
+            manager.loadFromFile(defaultFile);
+            System.out.println("Loaded saved students from '" + defaultFile + "' (if present).");
+        } catch (Exception e) {
+            // Some online compilers block file IO; that's fine.
+            System.out.println("(No saved data loaded or file IO not permitted in this environment.)");
+        }
+
+        boolean running = true;
+        while (running) {
+            printMainMenu();
+            String choice = prompt("Enter choice");
+            switch (choice) {
+                case "1": doAdd(); break;
+                case "2": doUpdate(); break;
+                case "3": doDelete(); break;
+                case "4": doView(); break;
+                case "5": doSearch(); break;
+                case "6": doSortMenu(); break;
+                case "7": doStats(); break;
+                case "8": doSave(defaultFile); break;
+                case "9": 
+                    System.out.println("Exiting. Goodbye!");
+                    running = false;
+                    break;
+                default:
+                    System.out.println("Invalid choice. Try again.");
+            }
+            System.out.println();
+        }
+    }
+
+    private static void printMainMenu() {
+        System.out.println("===========================================");
+        System.out.println("      Student Management System (Advanced)");
+        System.out.println("===========================================");
+        System.out.println("1. Add Student");
+        System.out.println("2. Update Student");
+        System.out.println("3. Delete Student");
+        System.out.println("4. View All Students");
+        System.out.println("5. Search (By ID / Name)");
+        System.out.println("6. Sort Options");
+        System.out.println("7. Statistics");
+        System.out.println("8. Save to file (students.csv)");
+        System.out.println("9. Exit");
+        System.out.println("===========================================");
+    }
+
+    private static String prompt(String label) {
+        System.out.print(label + ": ");
+        return sc.nextLine().trim();
+    }
+
+    private static void doAdd() {
+        System.out.println("--- Add Student ---");
+        String name = nonEmpty("Name");
+        String course = nonEmpty("Course");
+        double marks = readDouble("Marks (0 - 100)");
+        Student s = manager.addStudent(name, course, marks);
+        System.out.println("Added student with ID " + s.getId());
+    }
+
+    private static void doUpdate() {
+        System.out.println("--- Update Student ---");
+        Integer id = readIntOrNull("Enter Student ID to update");
+        if (id == null) { System.out.println("Cancelled."); return; }
+        Student s = manager.findById(id);
+        if (s == null) {
+            System.out.println("Student with ID " + id + " not found.");
+            return;
+        }
+        System.out.println("Leave blank to keep existing value.");
+        String name = prompt("Name (current: " + s.getName() + ")");
+        if (!name.isEmpty()) s.setName(name);
+        String course = prompt("Course (current: " + s.getCourse() + ")");
+        if (!course.isEmpty()) s.setCourse(course);
+        String marksStr = prompt("Marks (current: " + s.getMarks() + ")");
+        if (!marksStr.isEmpty()) {
+            try {
+                double m = Double.parseDouble(marksStr);
+                s.setMarks(m);
+            } catch (NumberFormatException ex) {
+                System.out.println("Invalid marks input. Keeping previous marks.");
+            }
+        }
+        System.out.println("Student updated.");
+    }
+
+    private static void doDelete() {
+        System.out.println("--- Delete Student ---");
+        Integer id = readIntOrNull("Enter Student ID to delete");
+        if (id == null) { System.out.println("Cancelled."); return; }
+        boolean ok = manager.deleteById(id);
+        System.out.println(ok ? "Deleted student with ID " + id : "No student with ID " + id);
+    }
+
+    private static void doView() {
+        System.out.println("--- Students List ---");
+        List<Student> list = manager.getAll();
+        if (list.isEmpty()) {
+            System.out.println("(No students yet)");
+            return;
+        }
+        printTableHeader();
+        for (Student s : list) printStudentRow(s);
+        printTableFooter();
+    }
+
+    private static void doSearch() {
+        System.out.println("--- Search ---");
+        System.out.println("1) Search by ID");
+        System.out.println("2) Search by name (partial)");
+        String c = prompt("Choice");
+        if (c.equals("1")) {
+            Integer id = readIntOrNull("Enter ID");
+            if (id == null) { System.out.println("Cancelled."); return; }
+            Student s = manager.findById(id);
+            if (s == null) System.out.println("No student with ID " + id);
+            else {
+                printTableHeader();
+                printStudentRow(s);
+                printTableFooter();
+            }
+        } else if (c.equals("2")) {
+            String q = nonEmpty("Enter name or partial name");
+            List<Student> res = manager.searchByName(q);
+            if (res.isEmpty()) System.out.println("No results for '" + q + "'");
+            else {
+                printTableHeader();
+                for (Student s : res) printStudentRow(s);
+                printTableFooter();
+            }
+        } else {
+            System.out.println("Invalid choice.");
+        }
+    }
+
+    private static void doSortMenu() {
+        System.out.println("--- Sort Options ---");
+        System.out.println("1) By ID (asc)");
+        System.out.println("2) By ID (desc)");
+        System.out.println("3) By Name (A-Z)");
+        System.out.println("4) By Name (Z-A)");
+        System.out.println("5) By Marks (low->high)");
+        System.out.println("6) By Marks (high->low)");
+        String c = prompt("Choice");
+        switch (c) {
+            case "1": manager.sortById(true); System.out.println("Sorted by ID ascending."); break;
+            case "2": manager.sortById(false); System.out.println("Sorted by ID descending."); break;
+            case "3": manager.sortByName(true); System.out.println("Sorted by name A-Z."); break;
+            case "4": manager.sortByName(false); System.out.println("Sorted by name Z-A."); break;
+            case "5": manager.sortByMarks(true); System.out.println("Sorted by marks ascending."); break;
+            case "6": manager.sortByMarks(false); System.out.println("Sorted by marks descending."); break;
+            default: System.out.println("Invalid choice."); return;
+        }
+        doView();
+    }
+
+    private static void doStats() {
+        System.out.println("--- Statistics ---");
+        Map<String, Object> st = manager.stats();
+        int count = (int) st.get("count");
+        System.out.println("Total students: " + count);
+        if (count == 0) return;
+        double avg = (double) st.get("avg");
+        Student high = (Student) st.get("highest");
+        Student low = (Student) st.get("lowest");
+        System.out.printf("Average marks: %.2f\n", avg);
+        System.out.printf("Highest: ID %d | %s | %.2f\n", high.getId(), high.getName(), high.getMarks());
+        System.out.printf("Lowest : ID %d | %s | %.2f\n", low.getId(), low.getName(), low.getMarks());
+        System.out.println("Count per course:");
+        Map<String, Integer> perCourse = (Map<String, Integer>) st.get("perCourse");
+        for (Map.Entry<String, Integer> e : perCourse.entrySet()) {
+            System.out.printf("  %s : %d\n", e.getKey(), e.getValue());
+        }
+    }
+
+    private static void doSave(String filename) {
+        try {
+            manager.saveToFile(filename);
+            System.out.println("Saved students to '" + filename + "'.");
+        } catch (Exception e) {
+            System.out.println("Failed to save to file. This environment may block file IO.");
+        }
+    }
+
+    // ---- Helpers ----
+    private static String nonEmpty(String label) {
+        while (true) {
+            String s = prompt(label);
+            if (!s.isEmpty()) return s;
+            System.out.println(label + " cannot be empty.");
+        }
+    }
+
+    private static Integer readIntOrNull(String label) {
+        String s = prompt(label + " (or blank to cancel)");
+        if (s.isEmpty()) return null;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException ex) {
+            System.out.println("Invalid integer.");
+            return null;
+        }
+    }
+
+    private static double readDouble(String label) {
+        while (true) {
+            String s = prompt(label);
+            try {
+                double v = Double.parseDouble(s);
+                return v;
+            } catch (NumberFormatException ex) {
+                System.out.println("Invalid number, try again.");
+            }
+        }
+    }
+
+    private static void printTableHeader() {
+        System.out.println("-------------------------------------------------------------");
+        System.out.printf("| %-4s | %-20s | %-12s | %-7s |\n", "ID", "Name", "Course", "Marks");
+        System.out.println("-------------------------------------------------------------");
+    }
+
+    private static void printStudentRow(Student s) {
+        System.out.printf("| %-4d | %-20s | %-12s | %7.2f |\n",
+                s.getId(),
+                truncate(s.getName(), 20),
+                truncate(s.getCourse(), 12),
+                s.getMarks());
+    }
+
+    private static void printTableFooter() {
+        System.out.println("-------------------------------------------------------------");
+    }
+
+    private static String truncate(String s, int len) {
+        if (s.length() <= len) return s;
+        return s.substring(0, len-3) + "...";
+    }
+}

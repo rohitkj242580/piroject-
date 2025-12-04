@@ -1,0 +1,158 @@
+@using PortfolioApp.Models
+
+<div class="edit-form">
+    <form @onsubmit="HandleSubmit">
+        <div class="form-group">
+            <label>Full Name</label>
+            <input type="text" class="form-input" @bind="Profile.FullName" />
+        </div>
+
+        <div class="form-group">
+            <label>Professional Title</label>
+            <input type="text" class="form-input" @bind="Profile.Title" />
+        </div>
+
+        <div class="form-group">
+            <label>Bio</label>
+            <textarea class="form-input" rows="4" @bind="Profile.Bio"></textarea>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" class="form-input" @bind="Profile.Email" />
+            </div>
+            <div class="form-group">
+                <label>Phone</label>
+                <input type="tel" class="form-input" @bind="Profile.Phone" />
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>Location</label>
+            <input type="text" class="form-input" @bind="Profile.Location" />
+        </div>
+
+        <div class="form-group">
+            <label>Profile Image URL</label>
+            <input type="url" class="form-input" @bind="Profile.ProfileImage" />
+            <div class="file-upload" style="margin-top:0.5rem; display:flex; gap:1rem; align-items:center;">
+                <label class="file-button">
+                    <span class="file-button-text">@((string.IsNullOrEmpty(uploadedFileName) ? "Choose image" : uploadedFileName))</span>
+                    <InputFile OnChange="OnInputFileChange" accept="image/*" class="file-input" />
+                </label>
+
+                @if (!string.IsNullOrEmpty(Profile.ProfileImage))
+                {
+                    <div class="img-preview">
+                        <img src="@Profile.ProfileImage" alt="Preview" />
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>LinkedIn URL</label>
+                <input type="url" class="form-input" @bind="Profile.LinkedInUrl" />
+            </div>
+            <div class="form-group">
+                <label>GitHub URL</label>
+                <input type="url" class="form-input" @bind="Profile.GithubUrl" />
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>Twitter URL</label>
+                <input type="url" class="form-input" @bind="Profile.TwitterUrl" />
+            </div>
+            <div class="form-group">
+                <label style="display:flex; align-items:center; gap:0.5rem;">
+                    <input type="checkbox" checked="@includeResume" @onchange="OnIncludeChanged" />
+                    <span>Include Resume Download</span>
+                </label>
+                @if (includeResume)
+                {
+                    <input type="url" class="form-input" placeholder="https://.../resume.pdf" @bind="Profile.ResumePdfUrl" />
+                }
+                else
+                {
+                    <div class="text-muted" style="color:var(--text-secondary); font-size:0.9rem; margin-top:0.5rem;">Resume download will be hidden on the public site.</div>
+                }
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+    </form>
+</div>
+
+@code {
+    [Parameter]
+    public ProfileModel Profile { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<ProfileModel> OnSave { get; set; }
+
+    private async Task HandleSubmit()
+    {
+        // ensure resume URL is cleared if user disabled the resume toggle
+        if (!includeResume)
+        {
+            Profile.ResumePdfUrl = null;
+        }
+
+        await OnSave.InvokeAsync(Profile);
+    }
+
+    private bool includeResume = false;
+
+    private string? uploadedFileName;
+
+    protected override void OnParametersSet()
+    {
+        // initialize toggle based on whether a resume URL exists
+        includeResume = !string.IsNullOrWhiteSpace(Profile?.ResumePdfUrl);
+    }
+
+    private void OnIncludeChanged(ChangeEventArgs e)
+    {
+        // update the toggle and clear the URL when user disables it
+        includeResume = e?.Value?.ToString() == "true";
+        if (!includeResume)
+        {
+            Profile.ResumePdfUrl = null;
+        }
+    }
+
+    private async Task OnInputFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null)
+            return;
+        uploadedFileName = file.Name;
+
+        // limit to 5 MB
+        long maxBytes = 5 * 1024 * 1024;
+        try
+        {
+            var format = file.ContentType;
+            using var stream = file.OpenReadStream(maxBytes);
+            var buffer = new byte[file.Size > maxBytes ? maxBytes : file.Size];
+            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length));
+            var actual = buffer;
+            if (read != buffer.Length)
+            {
+                actual = actual[..read];
+            }
+
+            var base64 = Convert.ToBase64String(actual);
+            Profile.ProfileImage = $"data:{format};base64,{base64}";
+        }
+        catch (Exception)
+        {
+            // If file too large or other error, do nothing (could show message)
+        }
+    }
+}
+ 

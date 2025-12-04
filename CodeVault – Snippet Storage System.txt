@@ -1,0 +1,401 @@
+import java.io.*;
+import java.util.*;
+import java.nio.file.*;
+
+public class Main {
+    // -------------------------
+    // CodeVault - Single-file Java Console App (Advanced)
+    // -------------------------
+    static Scanner sc = new Scanner(System.in);
+    static List<Snippet> snippets = new ArrayList<>();
+    static int nextId = 1;
+    // Toggle ANSI colors (set to false if your online compiler shows weird characters)
+    static final boolean USE_COLORS = true;
+    static final String RESET = USE_COLORS ? "\u001B[0m" : "";
+    static final String CYAN = USE_COLORS ? "\u001B[36m" : "";
+    static final String YELLOW = USE_COLORS ? "\u001B[33m" : "";
+    static final String GREEN = USE_COLORS ? "\u001B[32m" : "";
+    static final String RED = USE_COLORS ? "\u001B[31m" : "";
+    static final String MAG = USE_COLORS ? "\u001B[35m" : "";
+
+    public static void main(String[] args) {
+        loadOnStartup(); // try load from default store
+        mainLoop();
+        sc.close();
+    }
+
+    // ---------- Core Loop ----------
+    static void mainLoop() {
+        while (true) {
+            printHeader();
+            System.out.println("1. Add snippet");
+            System.out.println("2. View all snippets");
+            System.out.println("3. View snippet details");
+            System.out.println("4. Search (by title / language / favorite)");
+            System.out.println("5. Edit snippet");
+            System.out.println("6. Delete snippet");
+            System.out.println("7. Toggle favorite");
+            System.out.println("8. Export snippet to .txt");
+            System.out.println("9. Save all to data file");
+            System.out.println("0. Exit");
+            System.out.print(YELLOW + "\nChoose option: " + RESET);
+            String choice = sc.nextLine().trim();
+
+            switch (choice) {
+                case "1": addSnippet(); break;
+                case "2": viewAll(); break;
+                case "3": viewDetails(); break;
+                case "4": searchFlow(); break;
+                case "5": editSnippet(); break;
+                case "6": deleteSnippet(); break;
+                case "7": toggleFavorite(); break;
+                case "8": exportSnippet(); break;
+                case "9": saveAllToFile(); break;
+                case "0":
+                    System.out.println(GREEN + "Exiting. Bye!" + RESET);
+                    return;
+                default:
+                    System.out.println(RED + "Invalid option. Try again." + RESET);
+            }
+            pause();
+        }
+    }
+
+    static void printHeader() {
+        System.out.println(MAG + "=========================================" + RESET);
+        System.out.println(MAG + "            CODEVAULT - v1.0             " + RESET);
+        System.out.println(MAG + "  Store, edit, search, and export snippets" + RESET);
+        System.out.println(MAG + "=========================================" + RESET);
+    }
+
+    // ---------- Snippet CRUD ----------
+    static void addSnippet() {
+        System.out.println(CYAN + "\n--- Add New Snippet ---" + RESET);
+        System.out.print("Title: ");
+        String title = sc.nextLine().trim();
+        if (title.isEmpty()) title = "Untitled";
+        System.out.print("Language: ");
+        String language = sc.nextLine().trim();
+        if (language.isEmpty()) language = "PlainText";
+
+        System.out.println("\nEnter code (multi-line). When finished, type a single line with: END");
+        String code = readMultiline();
+        Snippet s = new Snippet(nextId++, title, language, code);
+        snippets.add(s);
+        System.out.println(GREEN + "Snippet added with ID " + s.id + RESET);
+    }
+
+    static String readMultiline() {
+        StringBuilder sb = new StringBuilder();
+        while (true) {
+            String line = sc.nextLine();
+            if (line.equals("END")) break;
+            sb.append(line).append(System.lineSeparator());
+        }
+        return sb.toString().trim();
+    }
+
+    static void viewAll() {
+        System.out.println(CYAN + "\n--- All Snippets ---" + RESET);
+        if (snippets.isEmpty()) {
+            System.out.println(YELLOW + "No snippets saved." + RESET);
+            return;
+        }
+        // Table header
+        System.out.printf("%-4s | %-20s | %-10s | %-8s | %s%n", "ID", "Title", "Language", "Fav", "Preview");
+        System.out.println("-------------------------------------------------------------------------------");
+        for (Snippet s : snippets) {
+            String preview = makePreview(s.code, 50);
+            System.out.printf("%-4d | %-20s | %-10s | %-8s | %s%n",
+                    s.id,
+                    trimTo(s.title, 20),
+                    trimTo(s.language, 10),
+                    s.favorite ? "★" : " ",
+                    preview);
+        }
+    }
+
+    static String trimTo(String s, int n) {
+        if (s == null) return "";
+        return s.length() <= n ? s : s.substring(0, n - 3) + "...";
+    }
+
+    static String makePreview(String code, int max) {
+        if (code == null || code.isEmpty()) return "";
+        String oneLine = code.replace("\r", "").replace("\n", " ");
+        return trimTo(oneLine.trim(), max);
+    }
+
+    static void viewDetails() {
+        System.out.print("Enter snippet ID to view: ");
+        Integer id = readInt();
+        if (id == null) return;
+        Snippet s = findById(id);
+        if (s == null) {
+            System.out.println(RED + "Snippet not found." + RESET);
+            return;
+        }
+        printSnippetFull(s);
+    }
+
+    static void printSnippetFull(Snippet s) {
+        System.out.println(CYAN + "\n--- Snippet Details ---" + RESET);
+        System.out.println("ID: " + s.id);
+        System.out.println("Title: " + s.title);
+        System.out.println("Language: " + s.language);
+        System.out.println("Favorite: " + (s.favorite ? "Yes" : "No"));
+        System.out.println("Created: " + s.createdAt);
+        System.out.println("\nCode:\n----------------------------------");
+        System.out.println(s.code);
+        System.out.println("----------------------------------");
+    }
+
+    // ---------- Search ----------
+    static void searchFlow() {
+        System.out.println("\nSearch by:");
+        System.out.println("1. Title contains");
+        System.out.println("2. Language");
+        System.out.println("3. Favorites only");
+        System.out.print("Choice: ");
+        String c = sc.nextLine().trim();
+        List<Snippet> results = new ArrayList<>();
+        switch (c) {
+            case "1":
+                System.out.print("Enter title keyword: ");
+                String kw = sc.nextLine().toLowerCase();
+                for (Snippet s : snippets) if (s.title.toLowerCase().contains(kw)) results.add(s);
+                break;
+            case "2":
+                System.out.print("Enter language: ");
+                String lang = sc.nextLine().toLowerCase();
+                for (Snippet s : snippets) if (s.language.toLowerCase().equals(lang)) results.add(s);
+                break;
+            case "3":
+                for (Snippet s : snippets) if (s.favorite) results.add(s);
+                break;
+            default:
+                System.out.println(RED + "Invalid choice." + RESET);
+                return;
+        }
+        if (results.isEmpty()) {
+            System.out.println(YELLOW + "No results found." + RESET);
+            return;
+        }
+        System.out.println(GREEN + "\nSearch results:" + RESET);
+        System.out.printf("%-4s | %-20s | %-10s | %s%n", "ID", "Title", "Language", "Fav");
+        System.out.println("----------------------------------------------------");
+        for (Snippet s : results) {
+            System.out.printf("%-4d | %-20s | %-10s | %s%n", s.id, trimTo(s.title, 20), trimTo(s.language, 10), s.favorite ? "★" : " ");
+        }
+    }
+
+    // ---------- Edit ----------
+    static void editSnippet() {
+        System.out.print("Enter snippet ID to edit: ");
+        Integer id = readInt();
+        if (id == null) return;
+        Snippet s = findById(id);
+        if (s == null) {
+            System.out.println(RED + "Snippet not found." + RESET);
+            return;
+        }
+        System.out.println(CYAN + "\nEditing Snippet (leave blank to keep current)" + RESET);
+        System.out.println("Current title: " + s.title);
+        System.out.print("New title: ");
+        String title = sc.nextLine().trim();
+        if (!title.isEmpty()) s.title = title;
+
+        System.out.println("Current language: " + s.language);
+        System.out.print("New language: ");
+        String lang = sc.nextLine().trim();
+        if (!lang.isEmpty()) s.language = lang;
+
+        System.out.println("Edit code? (y/N): ");
+        String edit = sc.nextLine().trim().toLowerCase();
+        if (edit.equals("y") || edit.equals("yes")) {
+            System.out.println("Enter new code. Finish with a single line containing: END");
+            s.code = readMultiline();
+        }
+        System.out.println(GREEN + "Snippet updated." + RESET);
+    }
+
+    // ---------- Delete ----------
+    static void deleteSnippet() {
+        System.out.print("Enter snippet ID to delete: ");
+        Integer id = readInt();
+        if (id == null) return;
+        Snippet s = findById(id);
+        if (s == null) {
+            System.out.println(RED + "Snippet not found." + RESET);
+            return;
+        }
+        System.out.print("Are you sure? (y/N): ");
+        String conf = sc.nextLine().trim().toLowerCase();
+        if (conf.equals("y") || conf.equals("yes")) {
+            snippets.remove(s);
+            System.out.println(GREEN + "Deleted." + RESET);
+        } else {
+            System.out.println(YELLOW + "Cancelled." + RESET);
+        }
+    }
+
+    // ---------- Favorite ----------
+    static void toggleFavorite() {
+        System.out.print("Enter snippet ID to toggle favorite: ");
+        Integer id = readInt();
+        if (id == null) return;
+        Snippet s = findById(id);
+        if (s == null) {
+            System.out.println(RED + "Snippet not found." + RESET);
+            return;
+        }
+        s.favorite = !s.favorite;
+        System.out.println(GREEN + "Favorite set to: " + s.favorite + RESET);
+    }
+
+    // ---------- Export ----------
+    static void exportSnippet() {
+        System.out.print("Enter snippet ID to export: ");
+        Integer id = readInt();
+        if (id == null) return;
+        Snippet s = findById(id);
+        if (s == null) {
+            System.out.println(RED + "Snippet not found." + RESET);
+            return;
+        }
+        String safeTitle = s.title.replaceAll("[^a-zA-Z0-9-_\\. ]", "").replaceAll(" ", "_");
+        String fileName = "snippet_" + s.id + "_" + safeTitle + ".txt";
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(fileName))) {
+            writer.write("Title: " + s.title + System.lineSeparator());
+            writer.write("Language: " + s.language + System.lineSeparator());
+            writer.write("Favorite: " + s.favorite + System.lineSeparator());
+            writer.write("Created: " + s.createdAt + System.lineSeparator());
+            writer.write(System.lineSeparator());
+            writer.write(s.code + System.lineSeparator());
+            System.out.println(GREEN + "Exported to " + fileName + RESET);
+        } catch (IOException e) {
+            System.out.println(RED + "Failed to export: " + e.getMessage() + RESET);
+        }
+    }
+
+    // ---------- Save / Load ----------
+    static final String DATA_FILE = "codevault_data.txt";
+
+    static void saveAllToFile() {
+        try (BufferedWriter w = Files.newBufferedWriter(Paths.get(DATA_FILE))) {
+            // format: each snippet separated by a line with ---SNIPPET---
+            for (Snippet s : snippets) {
+                w.write("---SNIPPET---");
+                w.newLine();
+                w.write("id:" + s.id); w.newLine();
+                w.write("title:" + escape(s.title)); w.newLine();
+                w.write("language:" + escape(s.language)); w.newLine();
+                w.write("favorite:" + s.favorite); w.newLine();
+                w.write("createdAt:" + s.createdAt); w.newLine();
+                w.write("code:"); w.newLine();
+                w.write(s.code == null ? "" : s.code); w.newLine();
+                w.write("---END---"); w.newLine();
+            }
+            System.out.println(GREEN + "Saved " + snippets.size() + " snippets to " + DATA_FILE + RESET);
+        } catch (IOException ex) {
+            System.out.println(RED + "Error saving: " + ex.getMessage() + RESET);
+        }
+    }
+
+    static void loadOnStartup() {
+        Path p = Paths.get(DATA_FILE);
+        if (!Files.exists(p)) return;
+        try {
+            List<String> lines = Files.readAllLines(p);
+            Snippet cur = null;
+            StringBuilder codeBuf = null;
+            for (String ln : lines) {
+                if (ln.equals("---SNIPPET---")) {
+                    cur = new Snippet();
+                    codeBuf = new StringBuilder();
+                } else if (ln.equals("---END---")) {
+                    if (cur != null) {
+                        cur.code = codeBuf.toString().trim();
+                        snippets.add(cur);
+                        if (cur.id >= nextId) nextId = cur.id + 1;
+                        cur = null;
+                        codeBuf = null;
+                    }
+                } else if (cur != null) {
+                    if (ln.startsWith("id:")) cur.id = Integer.parseInt(ln.substring(3));
+                    else if (ln.startsWith("title:")) cur.title = unescape(ln.substring(6));
+                    else if (ln.startsWith("language:")) cur.language = unescape(ln.substring(9));
+                    else if (ln.startsWith("favorite:")) cur.favorite = Boolean.parseBoolean(ln.substring(9));
+                    else if (ln.startsWith("createdAt:")) cur.createdAt = ln.substring(10);
+                    else if (ln.equals("code:")) {
+                        // start of code; subsequent lines until ---END---
+                    } else {
+                        codeBuf.append(ln).append(System.lineSeparator());
+                    }
+                }
+            }
+            if (!snippets.isEmpty()) {
+                System.out.println(GREEN + "Loaded " + snippets.size() + " snippets from " + DATA_FILE + RESET);
+                pauseShort();
+            }
+        } catch (IOException e) {
+            System.out.println(RED + "Failed to load data: " + e.getMessage() + RESET);
+        }
+    }
+
+    static String escape(String s) {
+        return s == null ? "" : s.replace("\n", "\\n");
+    }
+    static String unescape(String s) {
+        return s == null ? "" : s.replace("\\n", "\n");
+    }
+
+    // ---------- Helpers ----------
+    static Snippet findById(int id) {
+        for (Snippet s : snippets) if (s.id == id) return s;
+        return null;
+    }
+
+    static Integer readInt() {
+        String line = sc.nextLine().trim();
+        if (line.isEmpty()) {
+            System.out.println(YELLOW + "Cancelled." + RESET);
+            return null;
+        }
+        try {
+            return Integer.parseInt(line);
+        } catch (NumberFormatException e) {
+            System.out.println(RED + "Invalid number." + RESET);
+            return null;
+        }
+    }
+
+    static void pause() {
+        System.out.print("\nPress Enter to continue...");
+        sc.nextLine();
+    }
+    static void pauseShort() {
+        try { Thread.sleep(900); } catch (InterruptedException e) {}
+    }
+
+    // ---------- Utility Classes ----------
+    static class Snippet {
+        int id;
+        String title = "";
+        String language = "";
+        String code = "";
+        boolean favorite = false;
+        String createdAt = "";
+
+        Snippet() {}
+
+        Snippet(int id, String title, String language, String code) {
+            this.id = id;
+            this.title = title;
+            this.language = language;
+            this.code = code;
+            this.favorite = false;
+            this.createdAt = new Date().toString();
+        }
+    }
+}

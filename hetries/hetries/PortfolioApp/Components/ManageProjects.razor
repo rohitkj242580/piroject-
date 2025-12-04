@@ -1,0 +1,211 @@
+@using PortfolioApp.Models
+
+<div class="manage-section">
+    <div class="manage-header">
+        <h3>All Projects</h3>
+        <button class="btn btn-success" @onclick="ShowAddForm">+ Add New Project</button>
+    </div>
+
+    @if (showAddForm)
+    {
+        <div class="add-form">
+            <h4>Add New Project</h4>
+            <form @onsubmit="HandleAddProject">
+                <div class="form-group">
+                    <label>Project Title</label>
+                    <input type="text" class="form-input" @bind="newProject.Title" required />
+                </div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea class="form-input" rows="4" @bind="newProject.Description" required></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Technologies (comma-separated)</label>
+                    <input type="text" class="form-input" @bind="newProject.Technologies" required />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Project URL</label>
+                        <input type="url" class="form-input" @bind="newProject.ProjectUrl" />
+                    </div>
+                    <div class="form-group">
+                        <label>GitHub URL</label>
+                        <input type="url" class="form-input" @bind="newProject.GithubUrl" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Image URL</label>
+                    <input type="url" class="form-input" @bind="newProject.ImageUrl" />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Featured</label>
+                        <input type="checkbox" @bind="newProject.Featured" />
+                    </div>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Add Project</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelAdd">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+
+    <div class="items-list">
+        @foreach (var project in Projects)
+        {
+            <div class="item-card">
+                <div class="item-header">
+                    <div>
+                        <h4>@project.Title</h4>
+                        <p class="item-subtitle">@(project.Featured ? "⭐ Featured" : "")</p>
+                    </div>
+                    <div class="item-actions">
+                        <button class="btn btn-small btn-edit" @onclick="() => EditProject(project)">Edit</button>
+                        <button class="btn btn-small btn-delete" @onclick="() => DeleteProject(project.Id)">Delete</button>
+                    </div>
+                </div>
+                <p>@project.Description</p>
+                <p><strong>Tech:</strong> @project.Technologies</p>
+            </div>
+        }
+    </div>
+
+    @if (editingProject != null)
+    {
+        <div class="edit-form">
+            <h4>Edit Project</h4>
+            <form @onsubmit="HandleUpdateProject">
+                <div class="form-group">
+                    <label>Project Title</label>
+                    <input type="text" class="form-input" @bind="editingProject.Title" required />
+                </div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea class="form-input" rows="4" @bind="editingProject.Description" required></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Technologies (comma-separated)</label>
+                    <input type="text" class="form-input" @bind="editingProject.Technologies" required />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Project URL</label>
+                        <input type="url" class="form-input" @bind="editingProject.ProjectUrl" />
+                    </div>
+                    <div class="form-group">
+                        <label>GitHub URL</label>
+                        <input type="url" class="form-input" @bind="editingProject.GithubUrl" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Image URL</label>
+                    <input type="url" class="form-input" @bind="editingProject.ImageUrl" />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Featured</label>
+                        <input type="checkbox" @bind="editingProject.Featured" />
+                    </div>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Update Project</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public List<ProjectModel> Projects { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<List<ProjectModel>> OnUpdate { get; set; }
+
+    private bool showAddForm = false;
+    private ProjectModel newProject = new();
+    private ProjectModel? editingProject = null;
+
+    private void ShowAddForm()
+    {
+        showAddForm = true;
+        newProject = new() { CreatedDate = DateTime.Now };
+    }
+
+    private void CancelAdd()
+    {
+        showAddForm = false;
+        newProject = new();
+    }
+
+    private async Task HandleAddProject()
+    {
+        Projects.Add(newProject);
+        await OnUpdate.InvokeAsync(Projects);
+        CancelAdd();
+    }
+
+    private void EditProject(ProjectModel project)
+    {
+        editingProject = new ProjectModel
+        {
+            Id = project.Id,
+            Title = project.Title,
+            Description = project.Description,
+            Technologies = project.Technologies,
+            ImageUrl = project.ImageUrl,
+            ProjectUrl = project.ProjectUrl,
+            GithubUrl = project.GithubUrl,
+            CreatedDate = project.CreatedDate,
+            Featured = project.Featured
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editingProject = null;
+    }
+
+    private async Task HandleUpdateProject()
+    {
+        if (editingProject != null)
+        {
+            var existing = Projects.FirstOrDefault(p => p.Id == editingProject.Id);
+            if (existing != null)
+            {
+                existing.Title = editingProject.Title;
+                existing.Description = editingProject.Description;
+                existing.Technologies = editingProject.Technologies;
+                existing.ImageUrl = editingProject.ImageUrl;
+                existing.ProjectUrl = editingProject.ProjectUrl;
+                existing.GithubUrl = editingProject.GithubUrl;
+                existing.Featured = editingProject.Featured;
+                await OnUpdate.InvokeAsync(Projects);
+                CancelEdit();
+            }
+        }
+    }
+
+    private async Task DeleteProject(int id)
+    {
+        if (Projects.Any(p => p.Id == id))
+        {
+            Projects.RemoveAll(p => p.Id == id);
+            await OnUpdate.InvokeAsync(Projects);
+        }
+    }
+}

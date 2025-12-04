@@ -1,0 +1,214 @@
+@using PortfolioApp.Models
+
+<div class="manage-section">
+    <div class="manage-header">
+        <h3>All Education</h3>
+        <button class="btn btn-success" @onclick="ShowAddForm">+ Add Education</button>
+    </div>
+
+    @if (showAddForm)
+    {
+        <div class="add-form">
+            <h4>Add Education</h4>
+            <form @onsubmit="HandleAddEducation">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Institution</label>
+                        <input type="text" class="form-input" @bind="newEducation.Institution" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Degree</label>
+                        <input type="text" class="form-input" @bind="newEducation.Degree" required />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Field of Study</label>
+                    <input type="text" class="form-input" @bind="newEducation.Field" required />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Start Date</label>
+                        <input type="date" class="form-input" @bind="newEducation.StartDate" required />
+                    </div>
+                    <div class="form-group">
+                        <label>End Date</label>
+                        <input type="date" class="form-input" @bind="newEducation.EndDate" required />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>GPA</label>
+                        <input type="text" class="form-input" @bind="newEducation.GPA" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea class="form-input" rows="3" @bind="newEducation.Description"></textarea>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Add Education</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelAdd">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+
+    <div class="items-list">
+        @foreach (var edu in Education)
+        {
+            <div class="item-card">
+                <div class="item-header">
+                    <h4>@edu.Degree in @edu.Field</h4>
+                    <div class="item-actions">
+                        <button class="btn btn-small btn-edit" @onclick="() => EditEducation(edu)">Edit</button>
+                        <button class="btn btn-small btn-delete" @onclick="() => DeleteEducation(edu.Id)">Delete</button>
+                    </div>
+                </div>
+                <p><strong>Institution:</strong> @edu.Institution</p>
+                <p><strong>Duration:</strong> @edu.StartDate.ToString("MMM yyyy") - @edu.EndDate.ToString("MMM yyyy")</p>
+                @if (!string.IsNullOrEmpty(edu.GPA))
+                {
+                    <p><strong>GPA:</strong> @edu.GPA</p>
+                }
+                <p>@edu.Description</p>
+            </div>
+        }
+    </div>
+
+    @if (editingEducation != null)
+    {
+        <div class="edit-form">
+            <h4>Edit Education</h4>
+            <form @onsubmit="HandleUpdateEducation">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Institution</label>
+                        <input type="text" class="form-input" @bind="editingEducation.Institution" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Degree</label>
+                        <input type="text" class="form-input" @bind="editingEducation.Degree" required />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Field of Study</label>
+                    <input type="text" class="form-input" @bind="editingEducation.Field" required />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Start Date</label>
+                        <input type="date" class="form-input" @bind="editingEducation.StartDate" required />
+                    </div>
+                    <div class="form-group">
+                        <label>End Date</label>
+                        <input type="date" class="form-input" @bind="editingEducation.EndDate" required />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>GPA</label>
+                        <input type="text" class="form-input" @bind="editingEducation.GPA" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea class="form-input" rows="3" @bind="editingEducation.Description"></textarea>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Update Education</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public List<EducationModel> Education { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<List<EducationModel>> OnUpdate { get; set; }
+
+    private bool showAddForm = false;
+    private EducationModel newEducation = new();
+    private EducationModel? editingEducation = null;
+
+    private void ShowAddForm()
+    {
+        showAddForm = true;
+        newEducation = new();
+    }
+
+    private void CancelAdd()
+    {
+        showAddForm = false;
+        newEducation = new();
+    }
+
+    private async Task HandleAddEducation()
+    {
+        Education.Add(newEducation);
+        await OnUpdate.InvokeAsync(Education);
+        CancelAdd();
+    }
+
+    private void EditEducation(EducationModel edu)
+    {
+        editingEducation = new EducationModel
+        {
+            Id = edu.Id,
+            Institution = edu.Institution,
+            Degree = edu.Degree,
+            Field = edu.Field,
+            StartDate = edu.StartDate,
+            EndDate = edu.EndDate,
+            GPA = edu.GPA,
+            Description = edu.Description
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editingEducation = null;
+    }
+
+    private async Task HandleUpdateEducation()
+    {
+        if (editingEducation != null)
+        {
+            var existing = Education.FirstOrDefault(e => e.Id == editingEducation.Id);
+            if (existing != null)
+            {
+                existing.Institution = editingEducation.Institution;
+                existing.Degree = editingEducation.Degree;
+                existing.Field = editingEducation.Field;
+                existing.StartDate = editingEducation.StartDate;
+                existing.EndDate = editingEducation.EndDate;
+                existing.GPA = editingEducation.GPA;
+                existing.Description = editingEducation.Description;
+                await OnUpdate.InvokeAsync(Education);
+                CancelEdit();
+            }
+        }
+    }
+
+    private async Task DeleteEducation(int id)
+    {
+        if (Education.Any(e => e.Id == id))
+        {
+            Education.RemoveAll(e => e.Id == id);
+            await OnUpdate.InvokeAsync(Education);
+        }
+    }
+}

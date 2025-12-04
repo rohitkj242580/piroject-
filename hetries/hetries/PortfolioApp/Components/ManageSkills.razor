@@ -1,0 +1,169 @@
+@using PortfolioApp.Models
+
+<div class="manage-section">
+    <div class="manage-header">
+        <h3>All Skills</h3>
+        <button class="btn btn-success" @onclick="ShowAddForm">+ Add New Skill</button>
+    </div>
+
+    @if (showAddForm)
+    {
+        <div class="add-form">
+            <h4>Add New Skill</h4>
+            <form @onsubmit="HandleAddSkill">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Skill Name</label>
+                        <input type="text" class="form-input" @bind="newSkill.Name" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Category</label>
+                        <input type="text" class="form-input" @bind="newSkill.Category" required />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Proficiency (1-100)</label>
+                        <input type="number" class="form-input" @bind="newSkill.Proficiency" min="1" max="100" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Icon/Emoji</label>
+                        <input type="text" class="form-input" @bind="newSkill.Icon" required />
+                    </div>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Add Skill</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelAdd">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+
+    <div class="items-list">
+        @foreach (var skill in Skills)
+        {
+            <div class="item-card">
+                <div class="item-header">
+                    <h4>@skill.Name</h4>
+                    <div class="item-actions">
+                        <button class="btn btn-small btn-edit" @onclick="() => EditSkill(skill)">Edit</button>
+                        <button class="btn btn-small btn-delete" @onclick="() => DeleteSkill(skill.Id)">Delete</button>
+                    </div>
+                </div>
+                <p><strong>Category:</strong> @skill.Category</p>
+                <p><strong>Proficiency:</strong> @skill.Proficiency%</p>
+            </div>
+        }
+    </div>
+
+    @if (editingSkill != null)
+    {
+        <div class="edit-form">
+            <h4>Edit Skill</h4>
+            <form @onsubmit="HandleUpdateSkill">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Skill Name</label>
+                        <input type="text" class="form-input" @bind="editingSkill.Name" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Category</label>
+                        <input type="text" class="form-input" @bind="editingSkill.Category" required />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Proficiency (1-100)</label>
+                        <input type="number" class="form-input" @bind="editingSkill.Proficiency" min="1" max="100" required />
+                    </div>
+                    <div class="form-group">
+                        <label>Icon/Emoji</label>
+                        <input type="text" class="form-input" @bind="editingSkill.Icon" required />
+                    </div>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="btn btn-primary">Update Skill</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public List<SkillModel> Skills { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<List<SkillModel>> OnUpdate { get; set; }
+
+    private bool showAddForm = false;
+    private SkillModel newSkill = new();
+    private SkillModel? editingSkill = null;
+
+    private void ShowAddForm()
+    {
+        showAddForm = true;
+        newSkill = new();
+    }
+
+    private void CancelAdd()
+    {
+        showAddForm = false;
+        newSkill = new();
+    }
+
+    private async Task HandleAddSkill()
+    {
+        Skills.Add(newSkill);
+        await OnUpdate.InvokeAsync(Skills);
+        CancelAdd();
+    }
+
+    private void EditSkill(SkillModel skill)
+    {
+        editingSkill = new SkillModel
+        {
+            Id = skill.Id,
+            Name = skill.Name,
+            Category = skill.Category,
+            Proficiency = skill.Proficiency,
+            Icon = skill.Icon
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editingSkill = null;
+    }
+
+    private async Task HandleUpdateSkill()
+    {
+        if (editingSkill != null)
+        {
+            var existing = Skills.FirstOrDefault(s => s.Id == editingSkill.Id);
+            if (existing != null)
+            {
+                existing.Name = editingSkill.Name;
+                existing.Category = editingSkill.Category;
+                existing.Proficiency = editingSkill.Proficiency;
+                existing.Icon = editingSkill.Icon;
+                await OnUpdate.InvokeAsync(Skills);
+                CancelEdit();
+            }
+        }
+    }
+
+    private async Task DeleteSkill(int id)
+    {
+        if (Skills.Any(s => s.Id == id))
+        {
+            Skills.RemoveAll(s => s.Id == id);
+            await OnUpdate.InvokeAsync(Skills);
+        }
+    }
+}

@@ -1,0 +1,117 @@
+@page "/admin"
+@using PortfolioApp.Models
+@using PortfolioApp.Services
+@using PortfolioApp.Components
+@inject PortfolioService PortfolioService
+@inject NavigationManager NavigationManager
+
+<div class="admin-container">
+    <aside class="admin-sidebar">
+        <div class="admin-logo">
+            <span>Admin Panel</span>
+        </div>
+        <nav class="admin-nav">
+            <button class="admin-nav-item @(currentSection == "profile" ? "active" : "")" 
+                    @onclick='() => SetSection("profile")'>
+                Profile
+            </button>
+            <button class="admin-nav-item @(currentSection == "skills" ? "active" : "")" 
+                    @onclick='() => SetSection("skills")'>
+                Skills
+            </button>
+            <button class="admin-nav-item @(currentSection == "projects" ? "active" : "")" 
+                    @onclick='() => SetSection("projects")'>
+                Projects
+            </button>
+            <button class="admin-nav-item @(currentSection == "education" ? "active" : "")" 
+                    @onclick='() => SetSection("education")'>
+                Education
+            </button>
+        </nav>
+        <button class="logout-btn" @onclick="NavigateToHome">← Back to Portfolio</button>
+    </aside>
+
+    <main class="admin-main">
+        <header class="admin-header">
+            <h1>@GetSectionTitle()</h1>
+        </header>
+
+        <section class="admin-content">
+            @if (currentSection == "profile")
+            {
+                <EditProfile Profile="editingProfile" OnSave="SaveProfile" />
+            }
+            else if (currentSection == "skills")
+            {
+                <ManageSkills Skills="skills" OnUpdate="UpdateSkills" />
+            }
+            else if (currentSection == "projects")
+            {
+                <ManageProjects Projects="projects" OnUpdate="UpdateProjects" />
+            }
+            else if (currentSection == "education")
+            {
+                <ManageEducation Education="education" OnUpdate="UpdateEducation" />
+            }
+        </section>
+    </main>
+</div>
+
+@code {
+    private string currentSection = "profile";
+    private ProfileModel editingProfile = new();
+    private List<SkillModel> skills = new();
+    private List<ProjectModel> projects = new();
+    private List<EducationModel> education = new();
+
+    protected override void OnInitialized()
+    {
+        editingProfile = PortfolioService.GetProfile();
+        skills = PortfolioService.GetSkills();
+        projects = PortfolioService.GetProjects();
+        education = PortfolioService.GetEducation();
+    }
+
+    private void SetSection(string section)
+    {
+        currentSection = section;
+    }
+
+    private string GetSectionTitle()
+    {
+        return currentSection switch
+        {
+            "profile" => "Edit Profile",
+            "skills" => "Manage Skills",
+            "projects" => "Manage Projects",
+            "education" => "Manage Education",
+            _ => "Admin"
+        };
+    }
+
+    private void SaveProfile(ProfileModel profile)
+    {
+        PortfolioService.UpdateProfile(profile);
+        editingProfile = profile;
+    }
+
+    private void UpdateSkills(List<SkillModel> updatedSkills)
+    {
+        skills = updatedSkills;
+    }
+
+    private void UpdateProjects(List<ProjectModel> updatedProjects)
+    {
+        projects = updatedProjects;
+    }
+
+    private void UpdateEducation(List<EducationModel> updatedEducation)
+    {
+        education = updatedEducation;
+    }
+
+    private void NavigateToHome()
+    {
+        NavigationManager.NavigateTo("/");
+    }
+}

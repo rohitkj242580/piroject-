@@ -1,0 +1,78 @@
+html, body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #0f172a;
+    color: #f1f5f9;
+}
+
+a, .btn, button {
+    cursor: pointer;
+}
+
+a:focus, button:focus, [href]:focus {
+    outline: transparent;
+}
+
+button:focus-visible:not(:focus-visible) {
+    outline: 1px solid #0969da;
+}
+
+code, pre {
+    font-family: 'Courier New', Courier, monospace;
+}
+
+#app {
+    width: 100%;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+#blazor-error-ui {
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    display: none;
+    left: 0;
+    padding: 20px 40px;
+    position: fixed;
+    right: 0;
+    z-index: 1000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 3.5rem;
+        top: 0.5rem;
+    }
+
+.blazor-error-boundary {
+    background-color: rgba(255, 214, 165, 0.1);
+    border: 1px solid #ff922b;
+    color: #6318ee;
+    padding: 1rem;
+    margin: 1rem 0;
+}
+
+    .blazor-error-boundary::after {
+        content: " ";
+        clear: both;
+        display: table;
+    }
+
+.top-row {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    .navbar-toggler {
+        display: none;
+    }
+}
+

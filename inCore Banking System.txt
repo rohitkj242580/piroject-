@@ -1,0 +1,429 @@
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Scanner;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+/**
+ * BankingSystem.java
+ * Advanced console banking system (multiple users, no file saving)
+ *
+ * Features:
+ *  - Create accounts (mandatory first account at start)
+ *  - Login with 4-digit PIN
+ *  - Deposit, Withdraw, Transfer
+ *  - Transaction history per account
+ *  - Admin panel (password: "admin")
+ *  - Change PIN, Delete account, Logout, Exit
+ *
+ * Single-file project suitable for online compilers.
+ *
+ * Author: Generated for user (explainable for viva)
+ */
+public class BankingSystem {
+    private static Scanner sc = new Scanner(System.in);
+    private static List<Account> accounts = new ArrayList<>();
+    private static final String ADMIN_PASSWORD = "admin"; // default admin password (explainable in viva)
+
+    public static void main(String[] args) {
+        asciiHeader();
+        System.out.println(">> You must create an account to start (no default account).");
+        createAccountFlow(); // mandatory first account
+
+        mainLoop();
+        System.out.println("\n👋 Program terminated. Goodbye!");
+    }
+
+    // ---------- Top-level menu ----------
+    private static void mainLoop() {
+        while (true) {
+            printMainMenu();
+            String choice = readLine("Enter choice: ");
+            switch (choice) {
+                case "1":
+                    loginFlow();
+                    break;
+                case "2":
+                    createAccountFlow();
+                    break;
+                case "3":
+                    adminPanel();
+                    break;
+                case "4":
+                    System.out.println("Exiting...");
+                    return;
+                default:
+                    System.out.println("Invalid choice. Try again.");
+            }
+        }
+    }
+
+    // ---------- UI & Small Helpers ----------
+    private static void asciiHeader() {
+        System.out.println("======================================================");
+        System.out.println("|                                                    |");
+        System.out.println("|         ★  ADVANCED JAVA BANKING SYSTEM  ★         |");
+        System.out.println("|      Multiple Accounts | Transaction History       |");
+        System.out.println("|                                                    |");
+        System.out.println("======================================================\n");
+    }
+
+    private static void printMainMenu() {
+        System.out.println("\n========== MAIN MENU ==========");
+        System.out.println("| 1. Login to your account     |");
+        System.out.println("| 2. Create new account        |");
+        System.out.println("| 3. Admin Panel               |");
+        System.out.println("| 4. Exit                      |");
+        System.out.println("================================");
+    }
+
+    private static String readLine(String prompt) {
+        System.out.print(prompt);
+        return sc.nextLine().trim();
+    }
+
+    private static int readInt(String prompt) {
+        while (true) {
+            String s = readLine(prompt);
+            try {
+                return Integer.parseInt(s);
+            } catch (NumberFormatException e) {
+                System.out.println("Please enter a valid integer.");
+            }
+        }
+    }
+
+    private static double readDouble(String prompt) {
+        while (true) {
+            String s = readLine(prompt);
+            try {
+                return Double.parseDouble(s);
+            } catch (NumberFormatException e) {
+                System.out.println("Please enter a valid number (example: 2500.50).");
+            }
+        }
+    }
+
+    // ---------- Account Creation ----------
+    private static void createAccountFlow() {
+        System.out.println("\n--- Create New Account ---");
+        String name = readLine("Account holder name: ");
+        String accNo;
+        while (true) {
+            accNo = readLine("Choose a unique account number (e.g., 1001): ");
+            if (accNo.isEmpty()) {
+                System.out.println("Account number cannot be empty.");
+                continue;
+            }
+            if (findAccountByNumber(accNo) != null) {
+                System.out.println("That account number is already taken. Pick another.");
+                continue;
+            }
+            break;
+        }
+
+        int pin;
+        while (true) {
+            pin = readInt("Set a 4-digit numeric PIN: ");
+            if (pin >= 1000 && pin <= 9999) break;
+            System.out.println("PIN must be a 4-digit number (1000-9999).");
+        }
+
+        double initialDeposit;
+        while (true) {
+            initialDeposit = readDouble("Initial deposit (>= 0): ");
+            if (initialDeposit >= 0) break;
+            System.out.println("Initial deposit cannot be negative.");
+        }
+
+        Account acc = new Account(name, accNo, pin, initialDeposit);
+        accounts.add(acc);
+        System.out.println("✔ Account created successfully! Account Number: " + accNo);
+        acc.addTransaction("Account created", initialDeposit);
+    }
+
+    // ---------- Login Flow ----------
+    private static void loginFlow() {
+        System.out.println("\n--- Account Login ---");
+        String accNo = readLine("Enter account number: ");
+        Account acc = findAccountByNumber(accNo);
+        if (acc == null) {
+            System.out.println("Account not found.");
+            return;
+        }
+
+        int attempts = 3;
+        while (attempts > 0) {
+            int pin = readInt("Enter 4-digit PIN: ");
+            if (acc.verifyPin(pin)) {
+                System.out.println("✔ Login successful. Welcome, " + acc.getHolderName() + "!");
+                accountMenu(acc);
+                return;
+            } else {
+                attempts--;
+                System.out.println("Wrong PIN. Attempts left: " + attempts);
+            }
+        }
+        System.out.println("Too many failed attempts. Returning to main menu.");
+    }
+
+    // ---------- Account Menu (after login) ----------
+    private static void accountMenu(Account acc) {
+        while (true) {
+            printAccountMenu();
+            String choice = readLine("Enter choice: ");
+            switch (choice) {
+                case "1":
+                    System.out.printf("Current balance: ₹%.2f%n", acc.getBalance());
+                    break;
+                case "2":
+                    double d = readDouble("Enter amount to deposit: ₹");
+                    if (d <= 0) {
+                        System.out.println("Amount must be > 0.");
+                    } else {
+                        acc.deposit(d);
+                        System.out.printf("Deposited ₹%.2f. New balance: ₹%.2f%n", d, acc.getBalance());
+                    }
+                    break;
+                case "3":
+                    double w = readDouble("Enter amount to withdraw: ₹");
+                    if (w <= 0) {
+                        System.out.println("Amount must be > 0.");
+                    } else if (acc.withdraw(w)) {
+                        System.out.printf("Withdrawn ₹%.2f. New balance: ₹%.2f%n", w, acc.getBalance());
+                    } else {
+                        System.out.println("Insufficient funds.");
+                    }
+                    break;
+                case "4":
+                    transferFlow(acc);
+                    break;
+                case "5":
+                    acc.printTransactionHistory();
+                    break;
+                case "6":
+                    changePinFlow(acc);
+                    break;
+                case "7":
+                    if (confirmAction("Are you sure you want to delete this account? This cannot be undone (yes/no): ")) {
+                        accounts.remove(acc);
+                        System.out.println("Account deleted. Returning to main menu.");
+                        return;
+                    } else {
+                        System.out.println("Deletion canceled.");
+                    }
+                    break;
+                case "8":
+                    System.out.println("Logging out...");
+                    return;
+                default:
+                    System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private static void printAccountMenu() {
+        System.out.println("\n------ ACCOUNT MENU ------");
+        System.out.println("| 1. Check Balance        |");
+        System.out.println("| 2. Deposit              |");
+        System.out.println("| 3. Withdraw             |");
+        System.out.println("| 4. Transfer to account  |");
+        System.out.println("| 5. Transaction history  |");
+        System.out.println("| 6. Change PIN           |");
+        System.out.println("| 7. Delete account       |");
+        System.out.println("| 8. Logout               |");
+        System.out.println("---------------------------");
+    }
+
+    // ---------- Transfer ----------
+    private static void transferFlow(Account from) {
+        System.out.println("\n--- Transfer ---");
+        String toAccNo = readLine("Enter destination account number: ");
+        Account to = findAccountByNumber(toAccNo);
+        if (to == null) {
+            System.out.println("Destination account not found.");
+            return;
+        }
+        if (to == from) {
+            System.out.println("Cannot transfer to the same account.");
+            return;
+        }
+        double amt = readDouble("Enter amount to transfer: ₹");
+        if (amt <= 0) {
+            System.out.println("Amount must be > 0.");
+            return;
+        }
+        if (from.withdraw(amt)) {
+            to.deposit(amt);
+            from.addTransaction("Transfer to " + to.getAccountNumber(), -amt);
+            to.addTransaction("Transfer from " + from.getAccountNumber(), amt);
+            System.out.printf("Transferred ₹%.2f to account %s. Your new balance: ₹%.2f%n", amt, to.getAccountNumber(), from.getBalance());
+        } else {
+            System.out.println("Insufficient funds for transfer.");
+        }
+    }
+
+    // ---------- Change PIN ----------
+    private static void changePinFlow(Account acc) {
+        System.out.println("\n--- Change PIN ---");
+        int oldPin = readInt("Enter current PIN: ");
+        if (!acc.verifyPin(oldPin)) {
+            System.out.println("Incorrect current PIN.");
+            return;
+        }
+        int newPin;
+        while (true) {
+            newPin = readInt("Enter new 4-digit PIN: ");
+            if (newPin >= 1000 && newPin <= 9999) break;
+            System.out.println("PIN must be 4 digits.");
+        }
+        acc.setPin(newPin);
+        System.out.println("PIN changed successfully.");
+    }
+
+    // ---------- Admin Panel ----------
+    private static void adminPanel() {
+        System.out.println("\n--- Admin Panel ---");
+        String pwd = readLine("Enter admin password: ");
+        if (!ADMIN_PASSWORD.equals(pwd)) {
+            System.out.println("Wrong password. Returning to main menu.");
+            return;
+        }
+        while (true) {
+            printAdminMenu();
+            String choice = readLine("Admin choice: ");
+            switch (choice) {
+                case "1":
+                    printAllAccountsSummary();
+                    break;
+                case "2":
+                    searchAccountByNumber();
+                    break;
+                case "3":
+                    System.out.println("Exiting admin panel.");
+                    return;
+                default:
+                    System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private static void printAdminMenu() {
+        System.out.println("\n--- ADMIN MENU ---");
+        System.out.println("| 1. List all accounts summary |");
+        System.out.println("| 2. View account details      |");
+        System.out.println("| 3. Exit admin panel          |");
+        System.out.println("-------------------------------");
+    }
+
+    private static void printAllAccountsSummary() {
+        if (accounts.isEmpty()) {
+            System.out.println("No accounts exist.");
+            return;
+        }
+        System.out.println("\nAccounts summary:");
+        System.out.printf("%-12s %-20s %-12s %-12s%n", "AccountNo", "HolderName", "Balance", "TxCount");
+        for (Account a : accounts) {
+            System.out.printf("%-12s %-20s ₹%-11.2f %-12d%n", a.getAccountNumber(), a.getHolderName(), a.getBalance(), a.getTransactionCount());
+        }
+    }
+
+    private static void searchAccountByNumber() {
+        String accNo = readLine("Enter account number to view: ");
+        Account acc = findAccountByNumber(accNo);
+        if (acc == null) {
+            System.out.println("Account not found.");
+            return;
+        }
+        System.out.println("\nAccount details:");
+        System.out.println("Account Number : " + acc.getAccountNumber());
+        System.out.println("Holder Name    : " + acc.getHolderName());
+        System.out.printf("Balance        : ₹%.2f%n", acc.getBalance());
+        System.out.println("Transaction history:");
+        acc.printTransactionHistory();
+    }
+
+    // ---------- Utilities ----------
+    private static Account findAccountByNumber(String accNo) {
+        for (Account a : accounts) {
+            if (a.getAccountNumber().equals(accNo)) return a;
+        }
+        return null;
+    }
+
+    private static boolean confirmAction(String prompt) {
+        String ans = readLine(prompt).toLowerCase();
+        return ans.equals("yes") || ans.equals("y");
+    }
+
+    // ---------- Account Class ----------
+    static class Account {
+        private String holderName;
+        private String accountNumber;
+        private int pin;
+        private double balance;
+        private List<Transaction> transactions = new ArrayList<>();
+
+        Account(String holderName, String accountNumber, int pin, double initialDeposit) {
+            this.holderName = holderName;
+            this.accountNumber = accountNumber;
+            this.pin = pin;
+            this.balance = initialDeposit;
+        }
+
+        String getHolderName() { return holderName; }
+        String getAccountNumber() { return accountNumber; }
+        double getBalance() { return balance; }
+
+        boolean verifyPin(int attempt) { return this.pin == attempt; }
+
+        void setPin(int newPin) { this.pin = newPin; addTransaction("PIN changed", 0); }
+
+        void deposit(double amt) {
+            balance += amt;
+            addTransaction("Deposit", amt);
+        }
+
+        boolean withdraw(double amt) {
+            if (amt > balance) return false;
+            balance -= amt;
+            addTransaction("Withdraw", -amt);
+            return true;
+        }
+
+        void addTransaction(String note, double amount) {
+            transactions.add(new Transaction(note, amount));
+        }
+
+        int getTransactionCount() { return transactions.size(); }
+
+        void printTransactionHistory() {
+            if (transactions.isEmpty()) {
+                System.out.println("No transactions yet.");
+                return;
+            }
+            System.out.println(String.format("%-20s %-10s %s", "Timestamp", "Amount", "Note"));
+            System.out.println("--------------------------------------------------");
+            for (Transaction t : transactions) {
+                System.out.printf("%-20s %10.2f %s%n", t.getTimestamp(), t.getAmount(), t.getNote());
+            }
+        }
+    }
+
+    // ---------- Transaction Class ----------
+    static class Transaction {
+        private String timestamp;
+        private double amount;
+        private String note;
+
+        Transaction(String note, double amount) {
+            this.timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+            this.amount = amount;
+            this.note = note;
+        }
+
+        String getTimestamp() { return timestamp; }
+        double getAmount() { return amount; }
+        String getNote() { return note; }
+    }
+}
